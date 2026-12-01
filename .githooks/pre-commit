@@ -135,7 +135,10 @@ secret_not_slug() {
   local m v
   while IFS= read -r m; do
     v=$(printf '%s' "$m" | sed -E "s/^[A-Za-z_]+[\"' :=]+//")
-    case "$pattern" in '(TOKEN|SECRET'*) [[ "$v" =~ ^[a-z0-9]+(-[a-z0-9]+)+$ ]] && continue ;; esac
+    # A UUID (8-4-4-4-12 hex) and a value after a password name are credentials, never slugs.
+    case "$pattern" in '(TOKEN|SECRET'*)
+      [[ "$v" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || [[ "$m" =~ ^[Pp][Aa][Ss][Ss] ]] ||
+        { [[ "$v" =~ ^[a-z0-9]+(-[a-z0-9]+)+$ ]] && continue; } ;; esac
     printf '%s\n' "$m"
   done
 }
@@ -309,7 +312,7 @@ else
     # A repo named like its owner would strip the owner's own name from every line, so only its path is removed.
     if [ "${id_self_path##*/}" != "${id_self_path%%/*}" ]; then
       printf '%s\n' "${id_self_path##*/}"
-      # Prose writes the repo name with spaces ("account planning tool" for account-planning-tool).
+      # Prose writes the repo name with spaces ("my repo name" for my-repo-name).
       printf '%s\n' "${id_self_path##*/}" | tr '_-' '  '
     fi
     git show ":package.json" 2>/dev/null | python3 -c 'import json,sys

@@ -62,7 +62,10 @@ secret_not_slug() {
   local m v
   while IFS= read -r m; do
     v=$(printf '%s' "$m" | sed -E "s/^[A-Za-z_]+[\"' :=]+//")
-    case "$pattern" in '(TOKEN|SECRET'*) [[ "$v" =~ ^[a-z0-9]+(-[a-z0-9]+)+$ ]] && continue ;; esac
+    # A UUID (8-4-4-4-12 hex) and a value after a password name are credentials, never slugs.
+    case "$pattern" in '(TOKEN|SECRET'*)
+      [[ "$v" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || [[ "$m" =~ ^[Pp][Aa][Ss][Ss] ]] ||
+        { [[ "$v" =~ ^[a-z0-9]+(-[a-z0-9]+)+$ ]] && continue; } ;; esac
     printf '%s\n' "$m"
   done
 }
