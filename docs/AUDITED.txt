@@ -22,7 +22,6 @@ d24e716d4ae60f3de453ff17f01ccadccdf9928d docs/ARCHITECTURE.md
 7963e17668d4849a361e7794abca4883ad8f0849 docs/IDENTIFIER-GATE.json
 ca24faec5870f3ce5980dbf1ec107d253f901064 docs/LANES.md
 749043a257f8a87ce551af580cf637fa51003e41 docs/REFERENCE.md
-a7eceba7a0fd13dbaa2c14878a10f41eefb56e77 docs/SIZE-BASELINE.json
 8e2d2c3edc4ce2d225c9b51b0f24154e9db590b0 docs/SYSTEM-MAP.md
 9be653d90984ebf06de82ca34864c30416463e7d docs/backlog-config.json
 5deffac394bc5b177dfd4d08bb35e73840a6bfba docs/repo-structure-contract.md
@@ -32,16 +31,12 @@ a7eceba7a0fd13dbaa2c14878a10f41eefb56e77 docs/SIZE-BASELINE.json
 f9fc903ff0290fd8fa954a7b76984de91a667869 scripts/check-imports.mjs
 b1204ff3c1c33e8193dbaac84a7960de7c58e131 scripts/check-install.sh
 1bf7ed7bd36b543286bdfc67f73a216e3ea272aa scripts/check-structure-contract.mjs
-5d5443b4f5135c9e8db156910c7c93ca89dea4e9 scripts/docs_check.py
-0e1409602847fa9c6724619fb2a4cea78f997b4f scripts/duplication_check.py
 14dfa1b2ad5ff77e8cc3a1de1ba2116eb5cbb36e scripts/live-check.mjs
 f024301dd813823981377a572aa84ff0b4816e8e scripts/live-check/harness.mjs
 be7d39a5f1ef7684b54abb49228281dcc9ee5757 scripts/live-check/render.mjs
 1d7bedc2e65f5a62bcc9d6cb39f8bb33d505ca7a scripts/live-check/search.mjs
 0f9fb053eb77c28763165ebd031c91c324ac3e93 scripts/parity-check.mjs
-18b0d8b7e9602a60b9cf810cecfaa1282be541d0 scripts/size.sh
 9eb46cc45e45482ee82fdd13ee6df8a3888615ed scripts/validate.sh
-c4cf3cc21f94a3b7e5c9f9c0bde11c370980ba70 scripts/version_cut.py
 a3bcecba99b51817bbaefacf6123b9c8341cec14 src/core/block-page.ts
 c1037250c8feedb226cd548d9ca230c180f19a64 src/core/bounded-map.ts
 952013076cb373488565512d846c240438b16a65 src/core/charset.ts
