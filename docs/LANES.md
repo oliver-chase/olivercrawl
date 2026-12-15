@@ -27,10 +27,14 @@ It is a ladder of rungs. Each runs only when the ones above it could not finish 
 The recovery rungs run on any failure of the direct fetch, whatever the kind, with two exceptions: a 404 or 410 skips the live rungs and goes to the archive, and an unsupported content type runs no rung:
 
 - a **network error** (connection reset, DNS failure, timeout)
-- an **HTTP status** the fetch can't use — a 403 bot wall, a 429, a 5xx
+- an **HTTP status** the fetch can't use — a 5xx
 - **HTML that parsed but had no readable text** — a JavaScript shell
 
-All three take the same path in the same order, and rung 7 runs before rung 10, and the proxy at rung 9 runs before Jina. A 403 is usually a bot wall, and a real browser — with a real TLS fingerprint, real headers and JavaScript execution — clears those where a bare `fetch` does not. Reaching for Jina first would skip infrastructure we control in favour of a third party, and every free rung skipped moves a crawl closer to the paid path.
+All three take the same path in the same order, and rung 7 runs before rung 10, and the proxy at rung 9 runs before Jina. A 5xx or a block page is often a wall that a real browser — with a real TLS fingerprint, real headers and JavaScript execution — clears where a bare `fetch` does not. Reaching for Jina first would skip infrastructure we control in favour of a third party, and every free rung skipped moves a crawl closer to the paid path.
+
+### A refusal stops the ladder
+
+A `401`, `403`, `429` or `451` means the site has said it does not want this crawler, so no rung runs after it: not the render rungs, the proxy, Jina, the archive or the paid lane. The result is `blocked`, which is never escalated. The host is then left alone for 15 minutes, or longer when the origin's `Retry-After` asks for more: a page on that host inside the window returns `blocked` without a request. The class is `transient`, so a caller retries on its own schedule.
 
 The ladder is defined in exactly one function (`freeFallbackLadder` in `src/lanes/own/fallback-rungs.ts`) so the order can't drift between the failure paths as rungs are added. `tests/lanes/lane-exhaustion.test.ts` asserts it, including that a vendor is never called while a free rung could still have worked.
 

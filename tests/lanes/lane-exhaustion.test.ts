@@ -13,7 +13,7 @@ const JINA_BODY =
   'Title: Recovered\nURL Source: https://venue.example.com/x\n\nMarkdown Content:\nJina served this. ' +
   'Outdoor concert series every Friday at Example Park, doors at six, free admission. '.repeat(4);
 
-describe('a 403 bot wall exhausts the free rungs in order', () => {
+describe('a failed direct fetch exhausts the free rungs in order', () => {
   test('tries the render service BEFORE Jina (the bug: it went straight to Jina)', async () => {
     const order: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -30,7 +30,7 @@ describe('a 403 bot wall exhausts the free rungs in order', () => {
         return new Response(JINA_BODY, { status: 200 });
       }
       order.push('fetch');
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({
@@ -60,7 +60,7 @@ describe('a 403 bot wall exhausts the free rungs in order', () => {
         return new Response(JINA_BODY, { status: 200 });
       }
       order.push('fetch');
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({
@@ -124,7 +124,7 @@ describe('the paid lane is reached only after lane 1 is fully spent', () => {
         });
       }
       order.push('fetch');
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({
@@ -154,7 +154,7 @@ describe('the paid lane is reached only after lane 1 is fully spent', () => {
         });
       }
       if (url.includes('r.jina.ai')) return new Response(JINA_BODY, { status: 200 });
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({
@@ -193,7 +193,7 @@ describe('a quarantine stops in the free lane', () => {
           status: 200,
         });
       }
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({
@@ -226,7 +226,7 @@ describe('a credentialed target never reaches the public proxy rung', () => {
     const seen: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       seen.push(String(input));
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({ userAgent: 'T/1', dnsLookup: publicDns });
@@ -251,7 +251,7 @@ describe('a credentialed target never reaches the public proxy rung', () => {
           headers: { 'content-type': 'application/json' },
         });
       }
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({ userAgent: 'T/1', dnsLookup: publicDns, browserRender: { url: 'https://render.example.com' } });

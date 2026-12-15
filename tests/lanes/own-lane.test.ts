@@ -228,3 +228,32 @@ describe('lane selection', () => {
     expect(result.detail).toMatch(/budget/i);
   });
 });
+
+describe('a site that refuses the crawler is left alone', () => {
+  test.each([401, 403, 429, 451])('HTTP %i: no other service fetches the page, and the host is not asked again', async (status) => {
+    const hosts: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const { hostname } = new URL(String(input));
+      hosts.push(hostname);
+      if (hostname === 'venue.example.com') return new Response('no', { status });
+      // Every other service would succeed, so only the refusal stops the crawl.
+      return htmlResponse('<html><body><p>Served by a fallback.</p></body></html>');
+    }) as typeof fetch;
+
+    const crawler = createCrawler({
+      userAgent: 'TestBot/1.0',
+      dnsLookup: publicDns,
+      browserRender: { url: 'https://render.example.com' },
+      vendor: { firecrawl: 'fc-test-key-long-enough' },
+    });
+    const result = await crawler.crawl(target, 'https://venue.example.com/events', { lanes: ['own', 'vendor'] });
+
+    expect(result).toMatchObject({ ok: false, reason: 'blocked', failureClass: 'transient' });
+    expect(hosts).toEqual(['venue.example.com']);
+
+    // The host is left alone: another page on it is not requested at all.
+    const again = await crawler.crawl(target, 'https://venue.example.com/other', { lanes: ['own', 'vendor'] });
+    expect(again).toMatchObject({ ok: false, reason: 'blocked' });
+    expect(hosts).toEqual(['venue.example.com']);
+  });
+});

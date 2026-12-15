@@ -29,8 +29,8 @@ describe('which rungs a failure walks', () => {
     expect(hosts).not.toContain('render.example.net');
   });
 
-  test('a 403 still walks the ladder', async () => {
-    expect(await hostsFor(403, 'blocked')).toContain('r.jina.ai');
+  test.each([401, 403, 429, 451])('a %s is a refusal, so no other service is asked', async (status) => {
+    expect(await hostsFor(status, 'refused')).toEqual(['m.example.com']);
   });
 });
 

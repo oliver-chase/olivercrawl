@@ -12,7 +12,7 @@ const JINA_BODY =
   'Title: Recovered\nURL Source: https://venue.example.com/x\n\nMarkdown Content:\nJina served this. ' +
   'Outdoor concert series every Friday at Example Park, doors at six, free admission. '.repeat(4);
 
-function direct(order: string[], status = 403) {
+function direct(order: string[], status = 503) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes('r.jina.ai')) {
@@ -27,7 +27,7 @@ function direct(order: string[], status = 403) {
 const html = { 'content-type': 'text/html; charset=utf-8' };
 
 describe('the proxy rung', () => {
-  test('a 403 retries through the proxy before Jina', async () => {
+  test('a 503 retries through the proxy before Jina', async () => {
     const order: string[] = [];
     direct(order);
     const proxyFetch = (async (input: RequestInfo | URL) => {
@@ -49,7 +49,7 @@ describe('the proxy rung', () => {
     direct(order);
     const proxyFetch = (async () => {
       order.push('proxy');
-      return new Response('no', { status: 403 });
+      return new Response('no', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({ userAgent: 'T/1 (+https://t.example/bot)', dnsLookup: publicDns, proxyFetch });

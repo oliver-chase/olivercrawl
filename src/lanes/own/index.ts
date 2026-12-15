@@ -24,12 +24,28 @@ import { assertHostResolvesToPublicAddress, DnsLookupError } from '../../fetch/h
 import { pooledFetchFor } from '../../fetch/connection-pool.js';
 import { emitUsage } from '../../core/usage.js';
 import { throttleHost, recordHostLatency } from '../../core/host-throttle.js';
+import { rememberBounded } from '../../core/bounded-map.js';
 import type { ResolvedConfig } from '../../core/config.js';
 import type { CrawlOptions, CrawlResult, CrawlTarget } from '../../core/types.js';
 import { approveCrawlPolicy, publishedCrawlDelayMs } from './robots-policy.js';
 import { freeFallbackLadder, type LadderFlags } from './fallback-rungs.js';
 import { targetHeaders } from './target-headers.js';
 export { ROBOTS_CACHE_TTL_MS, ROBOTS_FAILURE_TTL_MS, publishedCrawlDelayMs, __clearRobotsCacheForTests, resolveTargetPolicy, approveCrawlPolicy } from './robots-policy.js';
+
+/** A site that answers with one of these does not want this crawler. No other service is asked for the page. */
+const REFUSAL_STATUSES = new Set([401, 403, 429, 451]);
+
+/** How long a host that refused us is left alone. A longer Retry-After from the origin wins. */
+const REFUSAL_COOLDOWN_MS = 15 * 60_000;
+
+/** Hosts in cooldown, mapped to the time they may be asked again. Bounded, as the throttle's maps are. */
+const REFUSED_UNTIL = new Map<string, number>();
+const MAX_REFUSED_HOSTS = 10_000;
+
+/** Test seam. */
+export function __clearRefusedHostsForTests(): void {
+  REFUSED_UNTIL.clear();
+}
 
 /** Crawl a single URL with the own lane. */
 export async function crawlWithOwnLane(
@@ -59,6 +75,14 @@ export async function crawlWithOwnLane(
     // A resolver failure is a transport fault that can clear, so it is reported as unreachable and not as a policy refusal.
     if (error instanceof DnsLookupError) return { ok: false, reason: 'unreachable', detail, lane: 'own' };
     return { ok: false, reason: 'blocked', detail, lane: 'own' };
+  }
+
+  // A host that refused us recently is left alone: no request, and no fallback service either.
+  const host = requestUrl.hostname.toLowerCase();
+  const leftAloneUntil = REFUSED_UNTIL.get(host) ?? 0;
+  if (leftAloneUntil > Date.now()) {
+    const detail = `Host refused the crawler; left alone until ${new Date(leftAloneUntil).toISOString()}`;
+    return { ok: false, reason: 'blocked', failureClass: 'transient', detail, lane: 'own' };
   }
 
   // Politeness: hold the per-host gap BEFORE the request, after policy has
@@ -145,8 +169,12 @@ export async function crawlWithOwnLane(
       ? `HTTP ${response.status} (origin asked to wait ${Math.round(retryAfterMs / 1000)}s)`
       : `HTTP ${response.status}`;
     emitUsage(config, { lane: 'own', rung: 'fetch', kind: 'fetch', url, ok: false, latencyMs: Date.now() - started, error: detail });
-    // A 403/429/503 is where a real browser most often succeeds — render
-    // rungs come BEFORE Jina here (LANE-EXHAUST-1).
+    // REFUSAL-1: the site said no. Stop here: no fallback service fetches the page, and the host is left alone for a
+    // while. The class is transient, as a 403 is in failure-class.ts: the refusal relents, so the caller retries later.
+    if (REFUSAL_STATUSES.has(response.status)) {
+      rememberBounded(REFUSED_UNTIL, host, Date.now() + Math.max(REFUSAL_COOLDOWN_MS, retryAfterMs ?? 0), MAX_REFUSED_HOSTS);
+      return { ok: false, reason: 'blocked', failureClass: 'transient', detail, lane: 'own', ...(retryAfterMs ? { retryAfterMs } : {}) };
+    }
     // A 404 or 410 is the origin saying the page is gone, so no live rung can bring it back. Only the archive can.
     const gone = response.status === 404 || response.status === 410;
     const fallback = await ladder(detail, { liveRungs: !gone });
@@ -243,8 +271,7 @@ export async function crawlWithOwnLane(
   }
 
   // LADDER-QUALITY-1: a bot wall served with HTTP 200. The text exists but it
-  // is the wall — treat it exactly like the 403 form of the
-  // same wall and try the rungs that clear it.
+  // is the wall, so it is treated as a failed direct fetch and the rungs that clear it run.
   if (looksLikeBlockPage(page.text)) {
     return ladder('Served a bot-wall interstitial (HTTP 200)', { bodyReceived: true });
   }

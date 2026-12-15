@@ -73,7 +73,7 @@ describe('a quarantine refusal carries what tripped it', () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('r.jina.ai')) return new Response(PAYLOAD_BODY, { status: 200 });
-      return new Response('blocked', { status: 403 });
+      return new Response('blocked', { status: 503 });
     }) as typeof fetch;
 
     const usage: Array<{ rung: string; ok: boolean }> = [];
@@ -130,7 +130,7 @@ describe('link text and rung titles pass the guard', () => {
   test('a Jina title that carries a payload is dropped', async () => {
     const body = `Title: ${PAYLOAD}\nURL Source: https://site.example.com/x\n\nMarkdown Content:\n` + 'The full catalogue with supplier details and weekly additions. '.repeat(4);
     globalThis.fetch = (async (input: RequestInfo | URL) =>
-      String(input).includes('r.jina.ai') ? new Response(body, { status: 200 }) : new Response('no', { status: 403 })) as typeof fetch;
+      String(input).includes('r.jina.ai') ? new Response(body, { status: 200 }) : new Response('no', { status: 503 })) as typeof fetch;
     const result = await createCrawler({ userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns }).crawl(target, 'https://site.example.com/x');
     if (!result.ok || result.notModified) throw new Error('expected a page');
     expect(result.pages[0]!.title).toBeNull();
@@ -175,7 +175,7 @@ describe('every rung that can quarantine reports its evidence', () => {
           status: 200, headers: { 'content-type': 'application/json' },
         });
       }
-      return new Response('blocked', { status: 403 });
+      return new Response('blocked', { status: 503 });
     }) as typeof fetch;
 
     const usage: Array<{ rung: string; ok: boolean }> = [];
@@ -203,7 +203,7 @@ describe('every rung that can quarantine reports its evidence', () => {
         return new Response(archived, { status: 200, headers: { 'content-type': 'text/html' } });
       }
       if (url.includes('r.jina.ai')) return new Response('', { status: 500 });
-      return new Response('blocked', { status: 403 });
+      return new Response('blocked', { status: 503 });
     }) as typeof fetch;
 
     const result = await createCrawler({

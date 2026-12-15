@@ -1,7 +1,7 @@
 // ─── Remember which rung actually works for a host ──────────────────────────
 //
-// BETTER-RUNGMEMORY-1: a host that always 403s the direct fetch and always
-// succeeds on a later rung skips the wasted direct request on every page.
+// BETTER-RUNGMEMORY-1: a host that always fails the direct fetch with a 5xx or a block page, and always
+// succeeds on a later rung, skips the wasted direct request on every page.
 //
 // Two rules keep it honest:
 //

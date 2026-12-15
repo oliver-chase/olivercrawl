@@ -62,7 +62,7 @@ describe('a blocked host skips the wasted fetch next time', () => {
         return new Response(JINA_BODY, { status: 200 });
       }
       calls.push('fetch');
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
     return calls;
   }
@@ -77,7 +77,7 @@ describe('a blocked host skips the wasted fetch next time', () => {
     calls.length = 0;
     await crawler.crawl(target, 'https://venue.example.com/two');
 
-    // The wasted 403 is gone — straight to the rung that works.
+    // The wasted 503 is gone — straight to the rung that works.
     expect(calls).toEqual(['jina']);
   });
 
@@ -140,7 +140,7 @@ describe('a blocked host skips the wasted fetch next time', () => {
         return blocking ? new Response(JINA_BODY, { status: 200 }) : new Response('', { status: 500 });
       }
       return blocking
-        ? new Response('Forbidden', { status: 403 })
+        ? new Response('Unavailable', { status: 503 })
         : new Response(
             '<html><head><title>T</title></head><body><main><p>Concerts every Friday at the riverside stage.</p></main></body></html>',
             { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
@@ -172,7 +172,7 @@ describe('a blocked host skips the wasted fetch next time', () => {
       const url = String(input);
       calls.push(url.includes('r.jina.ai') ? 'jina' : 'fetch');
       if (url.includes('r.jina.ai')) return jinaUp ? new Response(JINA_BODY, { status: 200 }) : new Response('', { status: 500 });
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({ userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns });
@@ -202,7 +202,7 @@ describe('a blocked host skips the wasted fetch next time', () => {
         return new Response(jinaBody, { status: 200 });
       }
       calls.push('fetch');
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({ userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns });

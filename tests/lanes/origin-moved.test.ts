@@ -43,7 +43,7 @@ describe('a page served past an off-domain refusal is flagged', () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('r.jina.ai')) return new Response(JINA_BODY, { status: 200 });
-      return new Response('blocked', { status: 403 });
+      return new Response('blocked', { status: 503 });
     }) as typeof fetch;
 
     const result = await createCrawler({ userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns }).crawl(
@@ -95,7 +95,7 @@ describe('a page served past an off-domain refusal is flagged', () => {
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       }
-      return new Response('blocked', { status: 403 });
+      return new Response('blocked', { status: 503 });
     }) as typeof fetch;
 
     const result = await createCrawler({

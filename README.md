@@ -56,7 +56,7 @@ Most pages answer a normal request, so the crawler starts there and moves to mor
 
 Steps 1 to 3 run on your machine or your own proxy. Step 4 uses a free public service. The archive step is off unless you set `useArchiveFallback: true`, and it runs only for a target whose robots posture is explicitly `allow`. Paid APIs are opt-in with `lanes: ['own', 'vendor']`, and an API key alone never triggers a paid request.
 
-The cheaper methods go first because a `403` usually means the site spotted automated traffic, and a local browser clears many of those blocks without an external cost. The crawler also remembers for 30 minutes which method worked for each host, so the next request starts there. [LANES](docs/LANES.md) lists every rung in order.
+The cheaper methods go first because a `5xx` or a block page often means a wall that a local browser clears without an external cost. A `401`, `403`, `429` or `451` is a refusal: no other method is tried, and the host is left alone for 15 minutes, or longer when `Retry-After` asks. The crawler also remembers for 30 minutes which method worked for each host, so the next request starts there. [LANES](docs/LANES.md) lists every rung in order.
 
 ## What comes back
 
