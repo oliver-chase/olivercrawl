@@ -5,12 +5,13 @@ import { parseArgs } from 'node:util';
 import { configFromEnv, createCrawler, crawlSite, isLocalRenderAvailable, mapSite, type UsageEvent } from './index.js';
 import { screenshotViaLocalChromium, type BrowserAction } from './fetch/local-render.js';
 import { assertTargetEligible } from './fetch/host-policy.js';
+import { selectFields, type FieldSelector } from './extract/selected-fields.js';
 
 const LOCAL_BROWSER_HINT = 'install one with: npm install playwright && npx playwright install chromium';
 
 const USAGE = `Usage: olivercrawl <command> [options]
 
-  scrape <url> [--action STEP]  print one page as Markdown. STEP is click:SELECTOR or fill:SELECTOR=VALUE, run in order in local Chromium (repeat for more)
+  scrape <url> [--action STEP] [--field NAME=SELECTOR]  print one page as Markdown. STEP is click:SELECTOR or fill:SELECTOR=VALUE, run in order in local Chromium (repeat for more). With --field, print the text of each named selector as JSON instead (repeat for more)
   crawl <url> [--max-pages N]   print the pages of a site as Markdown
   map <url> [--max-urls N]      list the URLs of a site
   search <query>           search the web (set OLIVERCRAWL_SEARXNG_URL, or a Serper or Tavily key)
@@ -26,6 +27,12 @@ function parseStep(text: string): BrowserAction | null {
   return fill ? { type: 'fill', selector: fill[1]!, value: fill[2]! } : null;
 }
 
+/** One --field value: `NAME=SELECTOR`, split at the first `=` so the selector may carry one. */
+function parseField(text: string): FieldSelector | null {
+  const field = /^([^=]+)=(.+)$/.exec(text);
+  return field ? { name: field[1]!, selector: field[2]! } : null;
+}
+
 /** Run one command and return the exit status: 0 for a result, 1 for a failure, 2 for a bad command line. */
 export async function main(argv: string[], io: Io): Promise<number> {
   let parsed;
@@ -33,7 +40,12 @@ export async function main(argv: string[], io: Io): Promise<number> {
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: { 'max-pages': { type: 'string' }, 'max-urls': { type: 'string' }, action: { type: 'string', multiple: true } },
+      options: {
+        'max-pages': { type: 'string' },
+        'max-urls': { type: 'string' },
+        action: { type: 'string', multiple: true },
+        field: { type: 'string', multiple: true },
+      },
     });
   } catch (error) {
     io.err(`${error instanceof Error ? error.message : String(error)}\n${USAGE}`);
@@ -53,6 +65,14 @@ export async function main(argv: string[], io: Io): Promise<number> {
     return 2;
   }
   const actions = steps as BrowserAction[];
+  // Each NAME is one key of the JSON, so a repeated name would overwrite the first and is refused.
+  const fields = (parsed.values.field ?? []).map(parseField);
+  const names = fields.map((field) => field?.name);
+  if (fields.includes(null) || new Set(names).size !== names.length || (fields.length > 0 && command !== 'scrape')) {
+    io.err(`--field takes NAME=SELECTOR with each NAME once, and only scrape reads it\n${USAGE}`);
+    return 2;
+  }
+  const selectors = fields as FieldSelector[];
 
   // autoRobots reads the site's own robots.txt, so the user sets nothing. Steps need the local browser, so they turn that rung on,
   // and a refused step arrives as a local-render usage event.
@@ -102,10 +122,22 @@ export async function main(argv: string[], io: Io): Promise<number> {
   if (command === 'scrape') {
     // Steps run only in the local browser, and a crawl would skip them silently without it.
     if (actions.length > 0 && !(await isLocalRenderAvailable())) return fail('no_local_browser', LOCAL_BROWSER_HINT);
-    const result = await crawler.crawl(target, arg);
+    // Fields are read from the page's HTML, which a crawl returns only when asked.
+    const result = await crawler.crawl(target, arg, { includeHtml: selectors.length > 0 });
     for (const refusal of refusals) io.err(`local-render: ${refusal}`);
     if (!result.ok) return fail(result.reason, result.detail);
-    io.out(result.pages[0]?.markdown ?? '');
+    const page = result.pages[0];
+    if (selectors.length === 0) {
+      io.out(page?.markdown ?? '');
+      return 0;
+    }
+    // A text-only rung returns no HTML, and every field would then read as not found, so the command refuses instead.
+    if (page?.html === undefined) return fail('no_html', `the page came without its HTML, so no field can be read from ${arg}`);
+    try {
+      io.out(JSON.stringify(selectFields(page.html, selectors), null, 2));
+    } catch (error) {
+      return fail('invalid_selector', error instanceof Error ? error.message : String(error));
+    }
     return 0;
   }
 

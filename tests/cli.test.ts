@@ -33,6 +33,17 @@ test('scrape prints the page as Markdown and exits 0', async () => {
   expect(out).toContain('Cli page body text');
 });
 
+test('scrape with --field prints each named field as JSON, and a field that matches nothing is listed as not found', async () => {
+  stubNetwork((url) =>
+    url.endsWith('/robots.txt')
+      ? new Response('User-agent: *\nAllow: /', { status: 200 })
+      : htmlPage('<h2>Summer Concert</h2><span class="price">$25</span>'),
+  );
+  const { code, out } = await run(['scrape', 'https://example.com/fields', '--field', 'title=h2', '--field', 'price=.price', '--field', 'date=.date']);
+  expect(code).toBe(0);
+  expect(JSON.parse(out)).toEqual({ fields: { title: 'Summer Concert', price: '$25', date: '' }, notFound: ['date'], flagged: [] });
+});
+
 test('scrape of a page robots.txt refuses prints the reason and exits 1', async () => {
   stubNetwork((url) =>
     url.endsWith('/robots.txt') ? new Response('User-agent: *\nDisallow: /', { status: 200 }) : htmlPage('<p>never read</p>'),
@@ -80,10 +91,13 @@ test.each([
   ['a fill with no value', ['scrape', 'https://example.com/', '--action', 'fill:.search']],
   ['an unknown step', ['scrape', 'https://example.com/', '--action', 'hover:.menu']],
   ['a step on crawl', ['crawl', 'https://example.com/', '--action', 'click:.more']],
+  ['a field with no selector', ['scrape', 'https://example.com/', '--field', 'title']],
+  ['a field name given twice', ['scrape', 'https://example.com/', '--field', 'a=h1', '--field', 'a=h2']],
+  ['a field on crawl', ['crawl', 'https://example.com/', '--field', 'a=h1']],
 ])('%s is a bad command line and exits 2', async (_case, argv) => {
   const { code, err } = await run(argv);
   expect(code).toBe(2);
-  expect(err).toContain('--action');
+  expect(err).toContain(argv.includes('--field') ? '--field' : '--action');
 });
 
 test('scrape with a step and no local browser exits 1 and says how to install one', async () => {
