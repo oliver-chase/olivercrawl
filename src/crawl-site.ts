@@ -91,6 +91,10 @@ export async function crawlSite(
   let lastProgress: CrawlProgress | null = options.resumeFrom ?? null;
   const maxPages = Math.max(1, options.maxPages ?? crawler.defaultMaxPages ?? DEFAULT_MAX_PAGES);
   const maxRetries = Math.max(0, options.maxRetries ?? DEFAULT_MAX_RETRIES);
+  const maxDepth = Math.max(0, options.maxDepth ?? 2);
+  // Links found deeper than maxDepth, by dedup key. A later find at a shallower depth removes one, so the list ends as exactly the links never followed.
+  const beyondDepth = new Map<string, string>();
+  for (const url of options.resumeFrom?.beyondDepth ?? []) beyondDepth.set(urlDedupKey(url), url);
 
   const pages: CrawlPage[] = [];
   const notModified: string[] = [];
@@ -115,6 +119,7 @@ export async function crawlSite(
         .then(() => options.onSignals!(options.targetId ?? target.baseUrl, validators))
         .catch(() => {});
     }
+    const dropped = [...beyondDepth.values()];
     return {
       pages,
       notModified,
@@ -125,6 +130,8 @@ export async function crawlSite(
       lastmod,
       skippedByLastmod,
       notDue,
+      beyondDepth: dropped,
+      ...(dropped.length === 0 ? {} : { incomplete: { reason: 'depth-limit' as const, maxDepth } }),
       ...(storeError === undefined ? {} : { storeError }),
       duplicates,
       hosts: stats.snapshot(),
@@ -183,7 +190,6 @@ export async function crawlSite(
   // core/url-dedup-key.ts. /events, /events/, /events#lineup and
   // /events?utm_source=x are one page, and must cost one slot of maxPages.
   const visited = new Set<string>(options.resumeFrom?.visited ?? []);
-  const maxDepth = Math.max(0, options.maxDepth ?? 2);
   // Depth rides alongside the URL so breadth-first ordering is preserved and
   // a deep branch cannot consume the whole page budget.
   const depthOf = new Map<string, number>();
@@ -208,12 +214,16 @@ export async function crawlSite(
 
   /** Queue a discovered URL if it is same-site, unseen, and within depth. */
   const enqueue = (rawUrl: string, depth: number) => {
-    if (depth > maxDepth) return;
     if (shouldSkip(rawUrl)) return;
     try {
       const safe = assertRequestUrlAllowed(target, rawUrl).toString();
       const key = urlDedupKey(safe);
       if (visited.has(key) || depthOf.has(key)) return;
+      if (depth > maxDepth) {
+        beyondDepth.set(key, safe);
+        return;
+      }
+      beyondDepth.delete(key);
       depthOf.set(key, depth);
       // CRAWL-STORE-1: a discovered page that is not due yet is remembered as seen and left alone.
       if (!isDue(schedule[safe], Date.now(), recrawlMin, recrawlMax)) {
@@ -295,6 +305,7 @@ export async function crawlSite(
             visited: [...visited].filter((key) => !running.has(key)),
             depths: Object.fromEntries(depthOf),
             collected: collectedSoFar(),
+            beyondDepth: [...beyondDepth.values()],
           };
           session.persist(lastProgress);
           options.onProgress?.(lastProgress);

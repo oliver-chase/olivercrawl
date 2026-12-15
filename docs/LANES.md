@@ -81,7 +81,7 @@ Given one URL, the lane fetches **one page**. Three switches widen that, and the
 
 | Switch | Finds | Bounded by |
 |---|---|---|
-| `followLinks` | Every page reachable by same-site links, breadth-first | `maxDepth` (default 2), `maxPages` |
+| `followLinks` | Every page reachable by same-site links, breadth-first | `maxDepth` (default 2; deeper links are reported in `run.beyondDepth`), `maxPages` |
 | `useSitemap` | Whatever `/sitemap.xml` lists | `maxPages` |
 | `followPagination` | "Next page" links only | `maxPages` |
 | `wholeListing` | Next pages plus links in each page's main content, one hop | `maxPages` (default 200) |

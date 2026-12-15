@@ -34,7 +34,8 @@ export type SiteCrawlOptions = CrawlOptions & {
    */
   wholeListing?: boolean;
   /** How many link-hops from a seed to travel when followLinks is on.
-   *  Default 2 — the homepage, its sections, and their pages. */
+   *  Default 2 — the homepage, its sections, and their pages. Links found deeper
+   *  are not followed: they are listed in `beyondDepth` and set `incomplete`. */
   maxDepth?: number;
   /** Skip discovered URLs matching any of these. Applied to the full URL.
    *  Useful for the parts of a site that are never worth crawling (login,
@@ -169,6 +170,8 @@ export type CrawlProgress = {
   depths: Record<string, number>;
   /** How many pages this run has collected so far, against maxPages. */
   collected: number;
+  /** Links left unfollowed for sitting deeper than maxDepth, so a resumed run still reports them. Absent in snapshots from before this field. */
+  beyondDepth?: string[];
 };
 
 /** How one host behaved during a run, for tuning pacing and spotting a failing source. */
@@ -229,6 +232,10 @@ export type SiteCrawlResult = {
   notDue: string[];
   /** The first error the store threw while loading or saving. The run itself completed. Absent when the store worked. */
   storeError?: string;
+  /** Links found but never followed because they sit deeper than maxDepth. Not failures: they were never requested. */
+  beyondDepth: string[];
+  /** Set when a limit left links out of this run, and names that limit. Absent for a run that followed every link it found. */
+  incomplete?: { reason: 'depth-limit'; maxDepth: number };
   /** Pages left out of `pages` because an earlier page in this run carries the same content. */
   duplicates: { url: string; of: string; distance: number }[];
   /** CRAWL-HOST-STATS-1: per-host behavior of this run, keyed by hostname. */

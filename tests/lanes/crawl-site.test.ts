@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { createCrawler } from '@/index';
-import { crawlSite } from '@/crawl-site';
+import { crawlSite, type CrawlProgress } from '@/crawl-site';
 import { createMemoryCrawlStore } from '@/crawl-store';
 import type { CrawlTarget } from '@/core/types';
 import { htmlPage as page, publicDns } from '../helpers';
@@ -180,6 +180,45 @@ describe('crawlSite — budget and dedup', () => {
     });
     expect(limited.notModified).toHaveLength(1);
     expect(limited.truncated).toBe(true);
+  });
+});
+
+describe('crawlSite — depth limit', () => {
+  const site = (url: string) =>
+    url.endsWith('/a') ? page('<a href="/a/1">1</a><a href="/a/2">2</a>') : url.endsWith('/') ? page('<a href="/a">A</a><a href="/b">B</a>') : page('Leaf.');
+  const siteFetch = (async (input: RequestInfo | URL) => site(String(input))) as typeof fetch;
+  beforeEach(() => {
+    globalThis.fetch = siteFetch;
+  });
+
+  test('a depth-limited crawl reports the links it dropped and names the limit', async () => {
+    const result = await crawlSite(crawler(), target, { seeds: ['https://venue.example.com/'], followLinks: true, maxDepth: 1 });
+
+    expect(result.pages.map((p) => p.url).sort()).toEqual(['https://venue.example.com/', 'https://venue.example.com/a', 'https://venue.example.com/b']);
+    expect(result.beyondDepth.sort()).toEqual(['https://venue.example.com/a/1', 'https://venue.example.com/a/2']);
+    expect(result.incomplete).toEqual({ reason: 'depth-limit', maxDepth: 1 });
+  });
+
+  test('a crawl that follows every link it finds is not marked incomplete', async () => {
+    const result = await crawlSite(crawler(), target, { seeds: ['https://venue.example.com/'], followLinks: true, maxDepth: 2 });
+
+    expect(result.pages).toHaveLength(5);
+    expect(result.beyondDepth).toEqual([]);
+    expect(result.incomplete).toBeUndefined();
+  });
+
+  test('a resumed run still reports links dropped before the snapshot', async () => {
+    let snapshot: CrawlProgress | undefined;
+    const first = await crawlSite(crawler(), target, {
+      seeds: ['https://venue.example.com/'], followLinks: true, maxDepth: 1, maxPages: 2,
+      onProgress: (state) => { snapshot = state; },
+    });
+    expect(snapshot?.queue).toEqual(['https://venue.example.com/b']);
+
+    const resumed = await crawlSite(crawler(), target, { followLinks: true, maxDepth: 1, resumeFrom: snapshot });
+
+    expect(resumed.beyondDepth.sort()).toEqual(['https://venue.example.com/a/1', 'https://venue.example.com/a/2']);
+    expect(resumed.incomplete).toEqual({ reason: 'depth-limit', maxDepth: 1 });
   });
 });
 

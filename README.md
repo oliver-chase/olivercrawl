@@ -134,7 +134,7 @@ const run = await crawlSite(
 
 | Option | What it reaches |
 | --- | --- |
-| `followLinks` | Same-site pages reachable through links, up to `maxDepth` |
+| `followLinks` | Same-site pages reachable through links, up to `maxDepth`; deeper links set `run.incomplete` |
 | `useSitemap` | URLs listed in `/sitemap.xml` |
 | `followPagination` | Pages reached through "next page" links |
 | `wholeListing` | Every next page of a listing (next links, month arrows until three months add no events, page numbers, load-more links; a script-only load-more is reported as a failure) and the pages its main content links to, not menu links; `maxPages` 200 |

@@ -51,7 +51,7 @@ The free lane runs first, and a paid vendor runs only when it cannot reach the p
 
 ## Crawling a site
 
-A `crawlSite` result lists `pages`, `notModified` (304 answers, never failures), `failures` (per URL, so one bad page never sinks the run) and `truncated` (it stopped at `maxPages` or `maxDurationMs` with URLs still queued).
+A `crawlSite` result lists `pages`, `notModified` (304 answers, never failures), `failures` (per URL, so one bad page never sinks the run) and `truncated` (it stopped at `maxPages` or `maxDurationMs` with URLs still queued). Links found deeper than `maxDepth` are listed in `beyondDepth`, and `incomplete` is then set to `{ reason: 'depth-limit', maxDepth }`, so a partial site is never mistaken for a whole one.
 
 ### Cheap re-crawls
 
