@@ -6,7 +6,7 @@ import { publicDns } from '../helpers';
 // UNAVAILABLE, and "the crawler MAY access any resources". A 403 and a 404 are
 // equivalent. 5xx is the opposite: assume complete disallow.
 
-function robotsStatus(status: number, body = '') {
+function robotsStatus(status: number, body: BodyInit = '') {
   globalThis.fetch = (async () => new Response(body, { status })) as typeof fetch;
 }
 
@@ -21,6 +21,14 @@ describe('4xx means unavailable, which permits crawling (RFC 9309)', () => {
     robotsStatus(status);
     const r = await check();
     expect(r.policy).toBe('allow');
+  });
+
+  test('the unread 4xx body is cancelled, so it does not hold a pooled connection', async () => {
+    // POOL-RELEASE-1: a response the crawler will not read is cancelled.
+    let cancelled = false;
+    robotsStatus(403, new ReadableStream({ cancel: () => void (cancelled = true) }));
+    await check();
+    expect(cancelled).toBe(true);
   });
 
   test('429 is the exception — rate limited, never unavailable', async () => {

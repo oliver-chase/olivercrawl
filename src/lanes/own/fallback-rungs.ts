@@ -7,7 +7,7 @@ import { classifyContentType } from '../../core/content-kind.js';
 import { looksLikeBlockPage } from '../../core/block-page.js';
 import { isQuarantined, buildTextPage } from '../../fetch/build-page.js';
 import { buildRungPage, quarantined } from './rung-page.js';
-import { readBodyCapped, fetchFollowingSafeRedirects } from '../../fetch/http-mechanics.js';
+import { dropBody, readBodyCapped, fetchFollowingSafeRedirects } from '../../fetch/http-mechanics.js';
 import { fetchViaWayback } from '../../fetch/wayback-fetch.js';
 import { fetchViaJina } from '../../fetch/jina-fetch.js';
 import { renderServiceFrom, renderViaService } from '../../fetch/browser-render.js';
@@ -259,6 +259,7 @@ async function proxyFallback(
       config.proxyFetch,
     );
     if (!response.ok) {
+      dropBody(response);
       fail(`HTTP ${response.status}`);
       return null;
     }

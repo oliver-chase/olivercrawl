@@ -13,7 +13,7 @@
 
 import { pooledFetchFor } from '../fetch/connection-pool.js';
 import { safeFetch } from '../fetch/safe-fetch.js';
-import { readBodyCapped } from '../fetch/http-mechanics.js';
+import { dropBody, readBodyCapped } from '../fetch/http-mechanics.js';
 import { hostsMatchAllowingWww } from '../fetch/host-policy.js';
 import type { DnsLookupFn } from '../core/types.js';
 
@@ -106,7 +106,10 @@ export async function discoverPaginatedUrls(
         ...(opts?.userAgent ? { userAgent: opts.userAgent } : {}),
         ...(opts?.dnsLookup ? { dnsLookup: opts.dnsLookup } : {}),
       });
-      if (!res || !res.ok) break;
+      if (!res?.ok) {
+        if (res) dropBody(res);
+        break;
+      }
       const html = await readBodyCapped(res, MAX_HTML_BYTES).then((body) => body.text).catch(() => '');
       const nextUrl = findNextPageUrl(html, currentUrl);
       // A next link is page content, so it may not lead off the seed's site.

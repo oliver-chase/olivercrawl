@@ -138,6 +138,7 @@ export async function evaluateRobotsForUrl(
     // 429 is deliberately excluded. It means rate limited, and reading it as
     // permission is how a temporary block becomes a ban.
     if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+      dropBody(res);
       return {
         policy: 'allow',
         reason: `robots.txt unavailable (HTTP ${res.status}) — RFC 9309 treats 4xx as no restrictions`,

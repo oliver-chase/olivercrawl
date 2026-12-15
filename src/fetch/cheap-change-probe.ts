@@ -73,6 +73,7 @@ export async function probeCheapChangeSignal(
     const response: Response = walk.response;
 
     if (response.status < 200 || response.status >= 300) {
+      dropBody(response);
       return null;
     }
 
