@@ -52,33 +52,69 @@ function findRelNextHrefs(html: string): string[] {
   return hrefs;
 }
 
-/** Fallback: an `<a>` whose LABEL text exactly matches a known pagination
- *  phrase (see NEXT_PAGE_LABELS above). */
-function findLabelMatchHref(html: string): string | null {
-  const anchorPattern = /<a\b[^>]*\shref\s*=\s*(?:["']([^"'#][^"']*)["']|([^\s"'>#][^\s>]*))[^>]*>([\s\S]*?)<\/a>/gi;
+const MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december';
+const ARROW = '[›»>→▶]';
+// A month name with an arrow after it ("January ›") leads forward; an arrow before it leads back.
+const MONTH_FORWARD = new RegExp(`^(?:next month|(?:${MONTHS})(?:\\s+\\d{4})?\\s*${ARROW}+)$`);
+const LOAD_MORE_LABELS = /^(?:load more|show more|view more|more events|see more events)(?: events)?$/;
+
+type Anchor = { href: string | null; label: string; attrs: string };
+
+function readAnchors(html: string): Anchor[] {
+  const anchors: Anchor[] = [];
+  const pattern = /<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
   let match: RegExpExecArray | null;
-  while ((match = anchorPattern.exec(html)) !== null) {
-    const href = (match[1] ?? match[2] ?? '').trim();
-    const label = (match[3] ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-    if (href && NEXT_PAGE_LABELS.has(label)) return href;
+  while ((match = pattern.exec(html)) !== null) {
+    const attrs = match[2] ?? '';
+    const href = attrs.match(/\s(?:href|data-href|data-url|data-next-url)\s*=\s*(?:["']([^"'#][^"']*)["']|([^\s"'>#][^\s>]*))/i);
+    const label = (match[3] ?? '').replace(/<[^>]*>/g, ' ').replace(/&(?:rsaquo|raquo|rarr|gt);/g, (e) => (e === '&gt;' ? '>' : e === '&rarr;' ? '→' : e === '&rsaquo;' ? '›' : '»')).replace(/\s+/g, ' ').trim().toLowerCase();
+    anchors.push({ href: (href?.[1] ?? href?.[2] ?? '').trim() || null, label, attrs: ` ${attrs}` });
   }
-  return null;
+  return anchors;
 }
 
-/** Finds this page's "next page" URL, or null when there isn't one. Exported
- *  for direct testing. */
-export function findNextPageUrl(html: string, pageUrl: string): string | null {
-  const labelHref = findLabelMatchHref(html);
-  const candidates = [...findRelNextHrefs(html), ...(labelHref ? [labelHref] : [])];
-  for (const href of candidates) {
+/** The link to the page after the current numbered one: the current page is marked
+ *  (aria-current, or an active/current/selected class) and the next number links on. */
+function findNumberedHref(anchors: Anchor[]): string | null {
+  const current = anchors.find((a) => /^\d{1,4}$/.test(a.label) && /\saria-current\b|\sclass\s*=\s*["'][^"']*\b(?:active|current|selected)\b/i.test(a.attrs));
+  if (!current) return null;
+  const nextLabel = String(Number(current.label) + 1);
+  return anchors.find((a) => a.label === nextLabel && a.href)?.href ?? null;
+}
+
+export type NextPage = { url: string; kind: 'month' | 'page' };
+
+/** True when the page offers a load-more control that has no address to follow
+ *  (it loads by script), so its later items are out of reach of a plain fetch. */
+export function hasScriptOnlyLoadMore(html: string): boolean {
+  return readAnchors(html).some((a) => LOAD_MORE_LABELS.test(a.label) && !a.href);
+}
+
+/** Finds this page's "next page", or null when there isn't one. */
+export function findNextPage(html: string, pageUrl: string): NextPage | null {
+  const anchors = readAnchors(html);
+  const hrefWhere = (test: (a: Anchor) => boolean) => anchors.find((a) => a.href && test(a))?.href;
+  const candidates: Array<[string | null | undefined, NextPage['kind']]> = [
+    ...findRelNextHrefs(html).map((h): [string, NextPage['kind']] => [h, 'page']),
+    [hrefWhere((a) => NEXT_PAGE_LABELS.has(a.label)), 'page'],
+    [hrefWhere((a) => MONTH_FORWARD.test(a.label)), 'month'],
+    [findNumberedHref(anchors), 'page'],
+  ];
+  for (const [href, kind] of candidates) {
+    if (!href) continue;
     try {
       const resolved = new URL(href, pageUrl);
-      if (resolved.protocol === 'http:' || resolved.protocol === 'https:') return resolved.toString();
+      if (resolved.protocol === 'http:' || resolved.protocol === 'https:') return { url: resolved.toString(), kind };
     } catch {
       // an unusable candidate: try the next one
     }
   }
   return null;
+}
+
+/** Finds this page's "next page" URL, or null when there isn't one. */
+export function findNextPageUrl(html: string, pageUrl: string): string | null {
+  return findNextPage(html, pageUrl)?.url ?? null;
 }
 
 /**

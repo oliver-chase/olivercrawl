@@ -319,6 +319,32 @@ describe('crawlSite — pagination', () => {
     expect(requested).not.toContain('/event/deep');
   });
 
+  test('a month view is read until three months in a row add no events', async () => {
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      requested.push(url.pathname);
+      const m = Number(/^\/cal\/(\d+)$/.exec(url.pathname)?.[1] ?? (url.pathname === '/cal' ? 1 : 0));
+      if (!m) return page('Event page');
+      const events = m <= 6 ? `<li><a href="/event/m${m}">Event ${m}</a></li>` : '';
+      return page(`<main>Month ${m}.<ul>${events}</ul><a href="/cal/${m + 1}">${['January','February','March','April','May','June','July','August','September','October','November','December'][m % 12]} &rsaquo;</a></main>`);
+    }) as typeof fetch;
+
+    await crawlSite(crawler(), target, { seeds: ['https://venue.example.com/cal'], wholeListing: true });
+
+    expect(requested).toContain('/event/m6');
+    expect(requested).toContain('/cal/9');
+    expect(requested).not.toContain('/cal/10');
+  });
+
+  test('a load-more button that runs by script is reported as out of reach', async () => {
+    globalThis.fetch = (async () => page('<main>Items.<button>Load more</button></main>')) as typeof fetch;
+
+    const result = await crawlSite(crawler(), target, { seeds: ['https://venue.example.com/list'], wholeListing: true });
+
+    expect(result.failures.map((f) => f.reason)).toContain('load-more-unreachable');
+  });
+
   test('pagination is off by default', async () => {
     globalThis.fetch = (async () => page('Only page. <a href="/events/page/2">Next</a>')) as typeof fetch;
 

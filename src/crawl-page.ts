@@ -5,7 +5,7 @@
 
 import { urlDedupKey } from './core/url-dedup-key.js';
 import { sleep } from './core/host-throttle.js';
-import { findNextPageUrl } from './extract/pagination-discovery.js';
+import { findNextPage, hasScriptOnlyLoadMore } from './extract/pagination-discovery.js';
 import { hostOf } from './crawl-host-stats.js';
 import type { createHostStats } from './crawl-host-stats.js';
 import type { createNearDuplicateIndex } from './extract/near-duplicate.js';
@@ -32,7 +32,13 @@ export type PageStepContext = {
   enqueue: (rawUrl: string, depth: number) => void;
 };
 
+const QUIET_MONTHS_LIMIT = 3;
+// The arrows that lead to other months are not events.
+const MONTH_CONTROL = /[‹›«»<>←→▶◀]|\bmonth\b/i;
+
 export function createPageProcessor(ctx: PageStepContext) {
+  const eventLinks = new Set<string>();
+  const quietMonths = new Map<string, number>();
   const { crawler, target, options, maxRetries, pages, notModified, failures, validators, unchanged, duplicates, visited, nearDuplicates, stats, touch, enqueue } = ctx;
   return async (url: string, urlKey: string, depth: number): Promise<void> => {
     const prior = options.priorValidators?.[url];
@@ -128,8 +134,20 @@ export function createPageProcessor(ctx: PageStepContext) {
         // Pagination stays at the SAME depth: page 2 of a listing is the same
         // distance from the seed as page 1.
         if (options.followPagination && first?.html) {
-          const next = findNextPageUrl(first.html, url);
-          if (next) enqueue(next, depth);
+          const next = findNextPage(first.html, url);
+          if (next?.kind === 'month') {
+            // Month arrows never end, so the walk stops after three months that add no new event link.
+            const fresh = first.links.filter((l) => first.markdown.includes(l.url) && !MONTH_CONTROL.test(l.text) && !eventLinks.has(l.url));
+            for (const l of fresh) eventLinks.add(l.url);
+            const quiet = fresh.length ? 0 : (quietMonths.get(url) ?? 0) + 1;
+            if (quiet < QUIET_MONTHS_LIMIT) {
+              quietMonths.set(next.url, quiet);
+              enqueue(next.url, depth);
+            }
+          } else if (next) enqueue(next.url, depth);
+          else if (hasScriptOnlyLoadMore(first.html)) {
+            failures.push({ url, reason: 'load-more-unreachable', detail: 'A load-more control that runs by script was not followed, so later items are not in this result' });
+          }
         }
 
         // Whole-site discovery: every same-site link, one hop deeper.
@@ -138,7 +156,7 @@ export function createPageProcessor(ctx: PageStepContext) {
         }
         // A listing's own links are the ones in its main region, which leaves the menu out.
         if (options.wholeListing && first) {
-          for (const link of first.links) if (first.markdown.includes(link.url)) enqueue(link.url, depth + 1);
+          for (const link of first.links) if (first.markdown.includes(link.url) && !MONTH_CONTROL.test(link.text)) enqueue(link.url, depth + 1);
         }
         break;
       }

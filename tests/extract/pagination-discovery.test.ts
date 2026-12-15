@@ -5,7 +5,7 @@ vi.mock('@/fetch/host-policy', async (importOriginal) => ({
   assertHostResolvesToPublicAddress: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { findNextPageUrl, discoverPaginatedUrls } from '@/extract/pagination-discovery';
+import { findNextPageUrl, hasScriptOnlyLoadMore, discoverPaginatedUrls } from '@/extract/pagination-discovery';
 
 describe('findNextPageUrl', () => {
   test('finds an explicit rel="next" anchor (the unambiguous signal)', () => {
@@ -40,6 +40,24 @@ describe('findNextPageUrl', () => {
   test('does not mistake data-rel="next" (a carousel "next slide" control) for real pagination', () => {
     const html = '<a data-rel="next" class="carousel-control" href="/gallery/photo-2">Next photo</a>';
     expect(findNextPageUrl(html, 'https://site.example.com/events')).toBeNull();
+  });
+
+  test('follows a month arrow forward and ignores the one that leads back', () => {
+    const html = '<a href="/cal?m=12">&lsaquo; December</a><a href="/cal?m=2">February &rsaquo;</a>';
+    expect(findNextPageUrl(html, 'https://site.example.com/cal?m=1')).toBe('https://site.example.com/cal?m=2');
+    expect(findNextPageUrl('<a href="/cal?m=12">‹ December</a>', 'https://site.example.com/cal')).toBeNull();
+  });
+
+  test('follows the number after the marked current page', () => {
+    const html = '<a href="?p=1">1</a><a href="?p=2" aria-current="page">2</a><a href="?p=3">3</a>';
+    expect(findNextPageUrl(html, 'https://site.example.com/e')).toBe('https://site.example.com/e?p=3');
+    expect(findNextPageUrl('<a href="?p=1">1</a><a href="?p=2">2</a>', 'https://site.example.com/e')).toBeNull();
+  });
+
+  test('a load-more button with a data address is followed, one without is reported', () => {
+    expect(findNextPageUrl('<button data-url="/e?more=2">Load more</button>', 'https://site.example.com/e')).toBe('https://site.example.com/e?more=2');
+    expect(hasScriptOnlyLoadMore('<button class="m">Load more</button>')).toBe(true);
+    expect(hasScriptOnlyLoadMore('<a href="/e?p=2">Load more</a>')).toBe(false);
   });
 
   test('no pagination link anywhere: null', () => {
