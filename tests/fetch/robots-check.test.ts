@@ -63,6 +63,12 @@ describe('evaluateRobotsForUrl (fetch layer)', () => {
     expect(r.policy).toBe('unknown');
   });
 
+  test('a robots rule naming this crawler is refused under the default identity', async () => {
+    const fetchImpl = (async () =>
+      new Response('User-agent: OliverCrawl\nDisallow: /\n\nUser-agent: *\nAllow: /', { status: 200 })) as unknown as typeof fetch;
+    expect((await evaluateRobotsForUrl('https://example.com/events', { fetchImpl })).policy).toBe('disallow');
+  });
+
   test('invalid / non-http URL = unknown', async () => {
     expect((await evaluateRobotsForUrl('ftp://example.com')).policy).toBe('unknown');
     expect((await evaluateRobotsForUrl('not a url')).policy).toBe('unknown');

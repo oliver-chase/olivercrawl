@@ -50,10 +50,11 @@ class RobotsRefusal extends Error {}
 /**
  * The crawler's own product token, lowercased: a robots `User-agent: <token>` group matches this and anything
  * else falls through to `*`. It comes from the configured User-Agent, so a consumer's robots identity matches the
- * UA it sends: "MyBot/1.0 (+https://...)" gives "mybot".
+ * UA it sends: "MyBot/1.0 (+https://...)" and "OliverCrawl (+https://...)" give "mybot" and "olivercrawl".
  */
 export function userAgentToken(userAgent: string): string {
-  return (userAgent.split('/')[0] || userAgent).trim().toLowerCase();
+  const trimmed = userAgent.trim();
+  return (trimmed.split(/[\s/(]/)[0] || trimmed).toLowerCase();
 }
 
 export async function evaluateRobotsForUrl(
