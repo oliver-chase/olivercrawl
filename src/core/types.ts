@@ -297,6 +297,8 @@ export type CrawlResult =
       /** Present when the origin answered 429/503 WITH a Retry-After header.
        *  A retry loop that ignores this is the one that gets banned. */
       retryAfterMs?: number;
+      /** The HTTP status the origin answered with, set whenever a response arrived. A 404 reads `status: 404` beside `failureClass`. */
+      status?: number;
       /**
        * CRAWL-DEGRADE-1: is retrying worth it?
        *

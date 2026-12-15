@@ -97,6 +97,7 @@ A failed page returns a result and does not throw, so one failure in a batch of 
 if (!result.ok) {
   result.reason;        // blocked, unreachable, empty, quarantined or no_lane_available
   result.failureClass;  // transient or structural
+  result.status;        // the HTTP status when the origin answered, e.g. 404
   result.detail;
   result.bodyReceived;  // true when the origin answered with a body that held no content
   result.retryAfterMs;  // set when the origin sent Retry-After

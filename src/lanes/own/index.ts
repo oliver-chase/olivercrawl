@@ -210,13 +210,13 @@ export async function crawlWithOwnLane(
     // while. The class is transient, as a 403 is in failure-class.ts: the refusal relents, so the caller retries later.
     if (REFUSAL_STATUSES.has(response.status)) {
       rememberBounded(REFUSED_UNTIL, host, Date.now() + Math.max(REFUSAL_COOLDOWN_MS, retryAfterMs ?? 0), MAX_REFUSED_HOSTS);
-      return { ok: false, reason: 'blocked', failureClass: 'transient', detail, lane: 'own', ...(retryAfterMs ? { retryAfterMs } : {}) };
+      return { ok: false, reason: 'blocked', failureClass: 'transient', detail, lane: 'own', status: response.status, ...(retryAfterMs ? { retryAfterMs } : {}) };
     }
     // A 404 or 410 is the origin saying the page is gone, so no live rung can bring it back. Only the archive can.
     const gone = response.status === 404 || response.status === 410;
     const fallback = await ladder(detail, { liveRungs: !gone });
-    if (!fallback.ok && retryAfterMs) return { ...fallback, retryAfterMs };
-    return fallback;
+    if (fallback.ok) return fallback;
+    return { ...fallback, status: response.status, ...(retryAfterMs ? { retryAfterMs } : {}) };
   }
 
   const contentType = response.headers.get('content-type') || '';
