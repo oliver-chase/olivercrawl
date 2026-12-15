@@ -54,6 +54,7 @@ function assertPageShape(page: CrawlPage, expected: { rung: string; lane: string
   expect(Array.isArray(page.jsonLd)).toBe(true);
   expect(Array.isArray(page.links)).toBe(true);
   expect(Array.isArray(page.outboundHosts)).toBe(true);
+  expect(Array.isArray(page.embeddedFrames)).toBe(true);
   expect(Array.isArray(page.candidateContentImages)).toBe(true);
   expect(typeof page.likelyEmptyState).toBe('boolean');
   // GUARD-TELEMETRY-1: present on every rung, because a consumer storing crawl
@@ -117,6 +118,40 @@ describe('GUARD-TELEMETRY-1 reports real values of the right types', () => {
     expect(r.pages[0]!.text.length).toBeLessThan(4000);
     expect(r.pages[0]!.markdown.endsWith('[TRUNCATED]')).toBe(true);
     expect(r.pages[0]!.truncated).toBe(true);
+  });
+});
+
+// A venue that publishes only a calendar frame or a poster is still a page with content: its frame addresses and
+// poster images are returned on the page.
+describe('embedded calendars and poster-only pages are reported', () => {
+  const FRAME = 'https://calendar.example.net/embed/venue-42';
+  const POSTER = 'https://site.example.com/uploads/summer-poster.jpg';
+  /** Crawls a site whose only page is `body`; every other host answers 503. */
+  const crawlSitePage = (body: string) => {
+    serve((url) => (url.startsWith('https://site.example.com') ? html(body) : new Response('no', { status: 503 })));
+    return createCrawler({ userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns }).crawl(target, 'https://site.example.com/x');
+  };
+
+  test('a calendar frame beside text lists its address', async () => {
+    const r = await crawlSitePage(
+      `<html><head><title>Events</title></head><body><main><h2>Upcoming</h2><p>Season listings are in the calendar below.</p><iframe src="${FRAME}"></iframe></main></body></html>`,
+    );
+    if (!r.ok || r.notModified) throw new Error('expected pages');
+    expect(r.pages[0]!.embeddedFrames).toEqual([FRAME]);
+  });
+
+  test('a page whose only content is a calendar frame is returned, not empty', async () => {
+    const r = await crawlSitePage(`<html><head><title>Events</title></head><body><iframe src="${FRAME}"></iframe></body></html>`);
+    if (!r.ok || r.notModified) throw new Error('expected pages');
+    expect(r.pages[0]!.embeddedFrames).toEqual([FRAME]);
+  });
+
+  test('a page whose only content is a poster is returned, with the poster image', async () => {
+    const r = await crawlSitePage(
+      '<html><head><title>Summer</title></head><body><main><img src="/uploads/summer-poster.jpg" width="800" height="1100" alt="Summer season poster for the riverside stage"></main></body></html>',
+    );
+    if (!r.ok || r.notModified) throw new Error('expected pages');
+    expect(r.pages[0]!.candidateContentImages[0]!.url).toBe(POSTER);
   });
 });
 

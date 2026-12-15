@@ -166,7 +166,7 @@ Crawling is polite. Requests go out one at a time per host, `Crawl-delay` and `R
 
 The crawler fetches feeds, calendars, CSV and JSON, and `contentKind` says which arrived. These files come back in `text` exactly as the server sent them, decoded and otherwise unmodified, because the right schema belongs to your application. A site's own data source is often more accurate and stable than the page that displays it.
 
-Images, video and other binaries are refused. PDFs are read when the optional `unpdf` package is installed (`npm install unpdf`), and without it the crawl fails with a message that names the package. When the useful content is inside an image, such as a scanned menu or poster, `page.candidateContentImages` ranks the images worth examining, and reading them takes a vision model that your application runs.
+Images, video and other binaries are refused. PDFs are read when the optional `unpdf` package is installed (`npm install unpdf`), and without it the crawl fails with a message that names the package. When the useful content is inside an image, such as a scanned menu or poster, `page.candidateContentImages` ranks the images worth examining, and reading them takes a vision model that your application runs. A page whose only content is such an image, or a calendar frame, is returned rather than reported empty, and `page.embeddedFrames` lists the frame addresses (`<iframe src>`) on any page.
 
 ## Search
 

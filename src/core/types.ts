@@ -219,6 +219,11 @@ export type CrawlPage = {
   structuredData: StructuredSummary;
   /** Distinct off-site https hosts linked from this page (capped). */
   outboundHosts: string[];
+  /**
+   * Addresses of the frames embedded in this page (`<iframe src>`, resolved and capped like `links`). A calendar
+   * widget is usually one, and its address is what says which events it shows. Empty on text-only rungs.
+   */
+  embeddedFrames: string[];
   /** Same-site links found, for pagination/detail-page following. */
   links: PageLink[];
   /** Which lane actually produced this page. */

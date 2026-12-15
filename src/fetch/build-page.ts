@@ -176,6 +176,19 @@ export async function buildPage(input: {
     if (linkGuard.signals.length > 0) return { quarantined: true, signals: linkGuard.signals, text: linkGuard.text, title };
   }
 
+  // A calendar widget is usually a frame, and its address is what says which events it shows. Capped like links.
+  const embeddedFrames: string[] = [];
+  $('iframe[src]').each((_, el) => {
+    const src = ($(el).attr('src') || '').trim();
+    if (!src || embeddedFrames.length >= input.maxLinks) return;
+    try {
+      const resolved = new URL(src, input.url);
+      if (resolved.protocol === 'https:' || resolved.protocol === 'http:') embeddedFrames.push(resolved.toString());
+    } catch {
+      // A frame address that does not parse names nothing to fetch.
+    }
+  });
+
   return {
     url: input.url,
     text: sanitized.text,
@@ -203,6 +216,7 @@ export async function buildPage(input: {
     httpLastModified: input.lastModified,
     jsonLd,
     outboundHosts: [...outbound],
+    embeddedFrames,
     links,
     lane: 'own',
     rung: input.rung,
@@ -275,6 +289,7 @@ export async function buildTextPage(input: {
     httpLastModified: input.lastModified ?? null,
     jsonLd: [],
     outboundHosts: [],
+    embeddedFrames: [],
     links: [],
     lane: input.lane,
     rung: input.rung,

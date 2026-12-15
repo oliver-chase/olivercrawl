@@ -289,7 +289,15 @@ export async function crawlWithOwnLane(
   if (!page.text.trim()) {
     // Served HTML had no readable text — a JS shell. BODY-RECEIVED-1: the origin did answer, which only
     // this point knows, so the ladder is told.
-    return ladder('No visible text in the served HTML', { bodyReceived: true });
+    const viaLadder = await ladder('No visible text in the served HTML', { bodyReceived: true });
+    // A calendar frame or a poster is content the text rungs cannot read. When no rung finds text, the page is
+    // returned with its frame addresses and images, so the venue keeps a page that holds its content.
+    const carriesFramesOrImages = page.embeddedFrames.length > 0 || page.candidateContentImages.length > 0;
+    if (!viaLadder.ok && carriesFramesOrImages && (viaLadder.reason === 'empty' || viaLadder.reason === 'unreachable')) {
+      emitUsage(config, { lane: 'own', rung: 'fetch', kind: 'fetch', url, ok: true, latencyMs: Date.now() - started, costUsd: 0 });
+      return { ok: true, pages: [page] };
+    }
+    return viaLadder;
   }
 
   // THIN-PAGE-1: the page parsed and has text, but too little of it. A
