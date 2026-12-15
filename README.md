@@ -43,6 +43,19 @@ Three details in that snippet matter:
 
 No API key, account or configuration file is needed. Pages are fetched from your own machine, so the default path costs bandwidth only.
 
+## Command line
+
+No code is needed. After `npm install -g github:oliver-chase/olivercrawl#v0.20.0`, or `npx` from a checkout after `npm run build`:
+
+```bash
+olivercrawl scrape https://example.com/            # one page as Markdown
+olivercrawl crawl https://example.com/ --max-pages 20
+olivercrawl map https://example.com/ --max-urls 100
+olivercrawl search "riverside concerts"            # needs OLIVERCRAWL_SEARXNG_URL or a paid key
+```
+
+The command reads each site's robots.txt, as `autoRobots` does, and takes its other settings from the same environment variables as `configFromEnv`. A page it cannot read prints its reason to stderr and exits 1, and a bad command line exits 2.
+
 ## How a page is fetched
 
 Most pages answer a normal request, so the crawler starts there and moves to more capable methods only when needed:

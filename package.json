@@ -16,6 +16,9 @@
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "olivercrawl": "./dist/cli.js"
+  },
   "files": [
     "dist",
     "scripts/parity-check.mjs",
