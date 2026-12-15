@@ -41,6 +41,8 @@ export function htmlToMarkdown($: CheerioAPI, options: { maxChars?: number; base
   // Clone before stripping — see the note above.
   const scope = region.clone();
   scope.find(CHROME_SELECTOR).remove();
+  // Hidden text is not shown to a visitor, so it does not reach the model: an old, withdrawn listing is the usual case.
+  scope.find('*').filter((_, el) => $(el).attr('hidden') !== undefined || HIDDEN_STYLE.test($(el).attr('style') ?? '')).remove();
   scope.find('form').each((_, form) => {
     if (isInputForm($(form) as Cheerio<AnyNode>)) $(form).remove();
   });
@@ -90,8 +92,14 @@ export function capMarkdown(markdown: string, cap?: number): string {
 
 type Ctx = { listDepth: number };
 
+/** Inline styles that hide an element from a visitor. */
+const HIDDEN_STYLE = /display\s*:\s*none|visibility\s*:\s*hidden/i;
+
+/** The Markdown mark that wraps an emphasised or struck-through element's text. */
+const EMPHASIS_MARK: Record<string, string> = { strong: '**', b: '**', em: '*', i: '*', s: '~~', del: '~~', strike: '~~' };
+
 /** Elements that read as part of a sentence. Consecutive ones, with the text between them, form one paragraph. */
-const INLINE_TAGS = new Set(['a', 'abbr', 'b', 'code', 'em', 'i', 'img', 'mark', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u']);
+const INLINE_TAGS = new Set(['a', 'abbr', 'b', 'code', 'del', 'em', 'i', 'img', 'mark', 's', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'time', 'u']);
 
 function isInlineNode(el: AnyNode): boolean {
   return el.type === 'text' || (el.type === 'tag' && INLINE_TAGS.has((el as { name: string }).name.toLowerCase()));
@@ -302,15 +310,24 @@ function inlineNodes($: CheerioAPI, nodes: Cheerio<AnyNode>): string {
         return;
       }
       case 'strong':
-      case 'b': {
+      case 'b':
+      case 'em':
+      case 'i':
+      case 's':
+      case 'del':
+      case 'strike': {
+        // Struck-through text marks a cancelled item, so it does not read as current.
+        const mark = EMPHASIS_MARK[tag] ?? '';
         const text = inline($, $node).trim();
-        if (text) parts.push(`**${text}**`);
+        if (text) parts.push(`${mark}${text}${mark}`);
         return;
       }
-      case 'em':
-      case 'i': {
+      case 'time': {
+        // The machine date carries the year that the visible text often leaves out.
         const text = inline($, $node).trim();
-        if (text) parts.push(`*${text}*`);
+        const datetime = ($node.attr('datetime') || '').trim();
+        if (datetime && !text.includes(datetime)) parts.push(text ? `${text} (${escapeInline(datetime)})` : escapeInline(datetime));
+        else if (text) parts.push(text);
         return;
       }
       case 'code': {

@@ -281,3 +281,13 @@ describe('comment sections', () => {
     expect(page.markdown).not.toContain('Visit my store');
   });
 });
+
+describe('event dates, cancellations and hidden text', () => {
+  test('the machine date is kept, a struck show is marked and a hidden show is dropped', () => {
+    const out = md(`<main><ul>
+      <li><time datetime="2027-07-11">Sat, July 11</time> <del>Test Band A</del></li>
+      <li hidden><time datetime="2019-07-11">Thu, July 11</time> Test Band Old</li>
+    </ul></main>`);
+    expect(out).toBe('- Sat, July 11 (2027-07-11) ~~Test Band A~~');
+  });
+});
