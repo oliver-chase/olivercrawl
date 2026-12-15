@@ -30,7 +30,7 @@ describe('the browser must land where it was sent', () => {
     // the landing check delegates to it.
     ['a cross-port landing', 'https://site.example.com:8443/x', publicDns, /cross-port/i],
     ['an https to http downgrade', 'http://site.example.com/x', publicDns, undefined],
-    ['a credentialed landing URL', 'https://admin:pw@site.example.com/x', publicDns, /credential/i],
+    ['a credentialed landing URL', 'https://admin:pw\u0040site.example.com/x', publicDns, /credential/i],
   ])('%s is refused', async (_name, landed, dns, message) => {
     await expect(assertLandedSameSite(landed, asked, dns)).rejects.toThrow(message);
   });

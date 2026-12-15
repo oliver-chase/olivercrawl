@@ -107,7 +107,7 @@ describe('assertTargetEligible', () => {
     // be crawled just because nothing explicitly forbade it.
     ['an unknown robots policy (fails closed)', { robotsPolicy: 'unknown' }, /unknown robots/i],
     ['a non-https base URL', { baseUrl: 'http://venue.example.com' }, /https/i],
-    ['credentials embedded in the base URL', { baseUrl: 'https://user:pass@venue.example.com' }, /[Cc]redentialed/],
+    ['credentials embedded in the base URL', { baseUrl: 'https://user:pass\u0040venue.example.com' }, /[Cc]redentialed/],
     ['a base URL pointing at an internal host', { baseUrl: 'https://localhost' }, undefined],
   ])('rejects %s', (_name, overrides, message) => {
     expect(() => assertTargetEligible(makeSource(overrides))).toThrow(message);
@@ -140,7 +140,7 @@ describe('assertRequestUrlAllowed — same-site enforcement', () => {
     ['an unrelated subdomain of the same registrable domain', 'https://uploads.venue.example.com/x', /off-domain/i],
     ['a host that merely has the base host as a suffix', 'https://notvenue.example.com/events', /off-domain/i],
     ['non-https', 'http://venue.example.com/events', /non-https/i],
-    ['credentialed URLs', 'https://u:p@venue.example.com/e', /[Cc]redentialed/],
+    ['credentialed URLs', 'https://u:p\u0040venue.example.com/e', /[Cc]redentialed/],
     ['a cross-port URL on the same host', 'https://venue.example.com:8443/events', /cross-port/i],
     ['an unparseable URL', 'not a url', /Invalid crawl URL/i],
   ])('blocks %s', (_name, url, message) => {

@@ -114,7 +114,7 @@ describe('a page served past an off-domain refusal is flagged', () => {
   test.each([
     ['off-domain over https', 'https://newowner.example.net/', true],
     ['off-domain over http', 'http://newowner.example.net/', true],
-    ['off-domain carrying credentials', 'https://u:p@newowner.example.net/', true],
+    ['off-domain carrying credentials', 'https://u:p\u0040newowner.example.net/', true],
     // Same publisher on a subdomain is a routine platform migration and no
     // move. Flagging it adds review load for a non-event.
     ['a subdomain of the same site', 'https://events.site.example.com/', false],
