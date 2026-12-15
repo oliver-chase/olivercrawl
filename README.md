@@ -35,11 +35,12 @@ if (result.ok && !result.notModified) {
 }
 ```
 
-Three details in that snippet matter:
+Four details in that snippet matter:
 
 - `userAgent` should carry a contact URL. A site operator who sees unexplained traffic blocks it, and the library warns once if the string has no contact
 - `robotsPolicy` is your decision about the target. Leave it out or set `'unknown'` and the crawl refuses to run, which is the safe default. Set `autoRobots: true` on the crawler to have it fetch and evaluate robots.txt itself, cached per host
 - `result.notModified` is true when you passed a stored `etag` and the server answered 304
+- A key on the options or the target that the crawler does not read, such as validators passed as `options.validators`, is ignored and logs a warning once that names it. The crawl still runs
 
 No API key, account or configuration file is needed. Pages are fetched from your own machine, so the default path costs bandwidth only.
 
