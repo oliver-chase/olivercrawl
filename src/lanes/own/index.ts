@@ -212,7 +212,7 @@ export async function crawlWithOwnLane(
       rememberBounded(REFUSED_UNTIL, host, Date.now() + Math.max(REFUSAL_COOLDOWN_MS, retryAfterMs ?? 0), MAX_REFUSED_HOSTS);
       return { ok: false, reason: 'blocked', failureClass: 'transient', detail, lane: 'own', status: response.status, ...(retryAfterMs ? { retryAfterMs } : {}) };
     }
-    // A 404 or 410 is the origin saying the page is gone, so no live rung can bring it back. Only the archive can.
+    // A 404 or 410 is the origin saying the page is gone, so no rung runs, the archive included: its copy would read as current.
     const gone = response.status === 404 || response.status === 410;
     const fallback = await ladder(detail, { liveRungs: !gone });
     if (fallback.ok) return fallback;

@@ -102,6 +102,11 @@ export type CrawlPage = {
   /** Cleaned, sanitised, length-capped visible text. Never raw HTML. */
   text: string;
   /**
+   * ARCHIVE-DATE-1: on a page read from the Internet Archive, the ISO time of the capture. An archived copy is older
+   * than the live page, so read it as stale. Absent on a live page.
+   */
+  capturedAt?: string;
+  /**
    * The main content region as Markdown — headings, lists, tables and links
    * preserved, page chrome (nav/header/footer/aside) removed.
    *

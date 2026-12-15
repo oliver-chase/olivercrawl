@@ -22,6 +22,7 @@ Version 0.18.0 arrived in one commit, followed by safety fixes, shared test fixt
 |---|---|---|---|
 | Policy | Refuse unsafe destinations and respect robots | `src/fetch/host-policy.ts`, `src/fetch/safe-fetch.ts`, `src/fetch/robots-check.ts`, `src/core/url-safety.ts`, `src/core/net-address.ts` | `tests/fetch/` |
 | Fetch ladder | Fetch directly, then render, proxy, reader or archive | `src/fetch/`, `src/lanes/own/` | `tests/fetch/`, `tests/lanes/` |
+| Archive copies | Read an archived copy of an allowed page, dated by its capture, and never for a page the origin says is gone | `src/lanes/own/fallback-rungs.ts`, `src/fetch/wayback-fetch.ts` | `tests/fetch/archive-rung.test.ts` |
 | Paid lane and search | Use a vendor or search provider when asked | `src/lanes/vendor/`, `src/search/`, `src/search-site.ts`, `src/search-and-crawl.ts` | `tests/search/`, `tests/lanes/` |
 | Site crawl | Crawl a site and resume it later | `src/crawl-site.ts`, `src/crawl-session.ts`, `src/crawl-store.ts`, `src/crawl-page.ts` | `tests/lanes/` |
 | Bounded reads | Read a response body up to its byte cap, marking it cut when it passes, and follow redirects one validated hop at a time | `src/fetch/http-mechanics.ts` | `tests/fetch/bounded-reads.test.ts` |

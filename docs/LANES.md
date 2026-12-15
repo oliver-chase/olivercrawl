@@ -24,7 +24,7 @@ It is a ladder of rungs. Each runs only when the ones above it could not finish 
 
 ### When rungs 7–10 engage
 
-The recovery rungs run on any failure of the direct fetch, whatever the kind, with two exceptions: a 404 or 410 skips the live rungs and goes to the archive, and an unsupported content type runs no rung:
+The recovery rungs run on any failure of the direct fetch, whatever the kind, with two exceptions: a 404 or 410 runs no rung, the archive included, because the page is gone and an archived copy would read as current; and an unsupported content type runs no rung:
 
 - a **network error** (connection reset, DNS failure, timeout)
 - an **HTTP status** the fetch can't use — a 5xx
@@ -60,7 +60,7 @@ API is free and keyless, so it is a genuine free rung with no vendor behind it. 
 It is last by construction. An archived capture is older than the live page by
 definition, so preferring it would serve stale data silently; it runs when the
 alternative is nothing at all. `archiveMaxAgeDays` rejects captures beyond an
-age you choose.
+age you choose. An archived page carries `capturedAt`, the time of its capture.
 
 An archive fallback without these limits is simply a way to read what a site
 refused, which would make every other guard here decorative.
