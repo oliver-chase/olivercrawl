@@ -44,6 +44,12 @@ describe('failures', () => {
     expect(run.failures[0]?.failureClass).toBe('structural');
   });
 
+  test('a 404 carries its status beside its failure class', async () => {
+    globalThis.fetch = (async () => new Response('gone', { status: 404 })) as typeof fetch;
+    const result = await crawler().crawl(target('404.example.com'), 'https://404.example.com/missing', { retries: 0 });
+    expect(result).toMatchObject({ ok: false, status: 404, failureClass: 'structural' });
+  });
+
   test('a structural failure is fetched once however many retries are asked for', async () => {
     let fetches = 0;
     globalThis.fetch = (async (input: RequestInfo | URL) => {

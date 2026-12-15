@@ -28,6 +28,19 @@ function deadHostWithArchive() {
   return hit;
 }
 
+/** The live origin answers with `live()`; the archive has a capture. Returns the hosts asked. */
+function liveAndArchive(live: () => Response) {
+  const hit: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes('web.archive.org')) {
+      hit.push('archive');
+      return new Response(ARCHIVED, { status: 200 });
+    }
+    return live();
+  }) as typeof fetch;
+  return hit;
+}
+
 const crawler = (extra = {}) =>
   createCrawler({ userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns, useArchiveFallback: true, ...extra });
 
@@ -43,6 +56,7 @@ describe('a target that is not explicitly permitted never reaches the archive', 
     if (!r.ok || r.notModified) throw new Error('expected pages');
     expect(r.pages[0]!.rung).toBe('archive');
     expect(r.pages[0]!.text).toContain('catalogue');
+    expect(r.pages[0]!.capturedAt).toBe('2026-06-01T12:00:00Z');
   });
 
   const allowed: CrawlTarget = { baseUrl: 'https://site.example.com', robotsPolicy: 'allow', active: true };
@@ -66,24 +80,32 @@ describe('the archive rung is last, and honest about what it returns', () => {
   test('a live rung that works is preferred over the archive', async () => {
     // An archived copy is older by definition; preferring it would serve stale
     // data silently.
-    const hit: string[] = [];
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('web.archive.org')) {
-        hit.push('archive');
-        return new Response(ARCHIVED, { status: 200 });
-      }
-      return new Response(
+    const hit = liveAndArchive(() =>
+      new Response(
         '<html><head><title>Live</title></head><body><main><p>The live catalogue, updated today.</p></main></body></html>',
         { status: 200, headers: { 'content-type': 'text/html' } },
-      );
-    }) as typeof fetch;
+      ),
+    );
 
     const target: CrawlTarget = { baseUrl: 'https://site.example.com', robotsPolicy: 'allow', active: true };
     const r = await crawler().crawl(target, 'https://site.example.com/x');
 
     if (!r.ok || r.notModified) throw new Error('expected pages');
     expect(r.pages[0]!.rung).toBe('fetch');
+    expect(hit).toEqual([]);
+  });
+
+  test('a page the origin answers 404 for is a gone failure, and its archive copy is not read', async () => {
+    // A removed event must not reappear as current from an old capture.
+    const hit = liveAndArchive(() => new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }));
+
+    const target: CrawlTarget = { baseUrl: 'https://site.example.com', robotsPolicy: 'allow', active: true };
+    const r = await crawler().crawl(target, 'https://site.example.com/x');
+
+    expect(r.ok).toBe(false);
+    if (r.ok) throw new Error('expected a failure');
+    expect(r.detail).toMatch(/HTTP 404/);
+    expect(r.failureClass).toBe('structural');
     expect(hit).toEqual([]);
   });
 

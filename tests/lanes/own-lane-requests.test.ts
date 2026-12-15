@@ -1,7 +1,8 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi, beforeEach } from 'vitest';
 import { hasCredentials } from '@/lanes/own/target-headers';
+import { __clearUnreadKeyWarningsForTests } from '@/lanes/own/index';
 import { createCrawler } from '@/index';
-import type { CrawlTarget, UsageEvent } from '@/core/types';
+import type { CrawlOptions, CrawlTarget, UsageEvent } from '@/core/types';
 import { htmlResponse, publicDns } from '../helpers';
 
 // The own lane end-to-end, against a stubbed network. Everything here is
@@ -144,5 +145,43 @@ describe('credentials are the headers the crawler sends', () => {
   test('a reserved header alone is not a credential', () => {
     expect(hasCredentials({ baseUrl: 'https://e.example.com', headers: { 'User-Agent': 'x' } })).toBe(false);
     expect(hasCredentials({ baseUrl: 'https://e.example.com', headers: { Authorization: 'Bearer t' } })).toBe(true);
+  });
+});
+
+describe('a key the crawler does not read is reported (#147)', () => {
+  let warnings: string[];
+  let crawler: ReturnType<typeof createCrawler>;
+
+  beforeEach(() => {
+    __clearUnreadKeyWarningsForTests();
+    warnings = [];
+    vi.spyOn(console, 'warn').mockImplementation((message) => {
+      warnings.push(String(message));
+    });
+    crawler = createCrawler({ userAgent: 'T/1 (+https://example.com)', dnsLookup: publicDns });
+    globalThis.fetch = (async () => htmlResponse('<html><body><main><p>Fresh page text.</p></main></body></html>')) as typeof fetch;
+  });
+
+  test('validators put in options, not etag/lastModified, warn once and name the key', async () => {
+    const misplaced = { validators: { etag: 'W/"abc"' } } as CrawlOptions;
+
+    await crawler.crawl(target, 'https://venue.example.com/a', misplaced);
+    await crawler.crawl(target, 'https://venue.example.com/b', misplaced);
+
+    const named = warnings.filter((m) => m.includes('"validators"'));
+    expect(named).toHaveLength(1);
+    expect(named[0]).toContain('option key "validators"');
+  });
+
+  test('an unknown target key warns and names it', async () => {
+    await crawler.crawl({ ...target, etag: 'W/"abc"' } as CrawlTarget, 'https://venue.example.com/a');
+
+    expect(warnings.some((m) => m.includes('target key "etag"'))).toBe(true);
+  });
+
+  test('keys the crawler reads, and keys crawlSite forwards, do not warn', async () => {
+    await crawler.crawl(target, 'https://venue.example.com/a', { etag: 'W/"abc"', lastModified: null, maxPages: 3 });
+
+    expect(warnings.filter((m) => m.includes('is not read by the crawler'))).toHaveLength(0);
   });
 });

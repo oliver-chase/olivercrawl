@@ -102,6 +102,11 @@ export type CrawlPage = {
   /** Cleaned, sanitised, length-capped visible text. Never raw HTML. */
   text: string;
   /**
+   * ARCHIVE-DATE-1: on a page read from the Internet Archive, the ISO time of the capture. An archived copy is older
+   * than the live page, so read it as stale. Absent on a live page.
+   */
+  capturedAt?: string;
+  /**
    * The main content region as Markdown — headings, lists, tables and links
    * preserved, page chrome (nav/header/footer/aside) removed.
    *
@@ -297,6 +302,8 @@ export type CrawlResult =
       /** Present when the origin answered 429/503 WITH a Retry-After header.
        *  A retry loop that ignores this is the one that gets banned. */
       retryAfterMs?: number;
+      /** The HTTP status the origin answered with, set whenever a response arrived. A 404 reads `status: 404` beside `failureClass`. */
+      status?: number;
       /**
        * CRAWL-DEGRADE-1: is retrying worth it?
        *

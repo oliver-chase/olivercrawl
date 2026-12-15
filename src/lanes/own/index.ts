@@ -27,6 +27,8 @@ import { throttleHost, recordHostLatency } from '../../core/host-throttle.js';
 import { rememberBounded } from '../../core/bounded-map.js';
 import type { ResolvedConfig } from '../../core/config.js';
 import type { CrawlOptions, CrawlResult, CrawlTarget } from '../../core/types.js';
+import type { SiteCrawlOptions } from '../../crawl-site-types.js';
+import type { SearchAndCrawlOptions } from '../../search-and-crawl.js';
 import { approveCrawlPolicy, publishedCrawlDelayMs } from './robots-policy.js';
 import { freeFallbackLadder, type LadderFlags } from './fallback-rungs.js';
 import { targetHeaders } from './target-headers.js';
@@ -47,6 +49,39 @@ export function __clearRefusedHostsForTests(): void {
   REFUSED_UNTIL.clear();
 }
 
+/** Every option key the package defines. crawlSite and searchAndCrawl forward their own options to crawl(), so theirs count too. */
+const KNOWN_OPTION_KEYS: Record<keyof SiteCrawlOptions | keyof SearchAndCrawlOptions, true> = {
+  lanes: true, maxTextChars: true, timeoutMs: true, maxPages: true, includeHtml: true, etag: true, lastModified: true, retries: true,
+  seeds: true, maxRetries: true, followPagination: true, followLinks: true, wholeListing: true, maxDepth: true,
+  excludePatterns: true, includePatterns: true, maxDurationMs: true, priorValidators: true, concurrency: true,
+  perHostConcurrency: true, nearDuplicateDistance: true, store: true, storeKey: true, storeIntervalMs: true,
+  recrawlMinIntervalMs: true, recrawlMaxIntervalMs: true, politenessDelayMs: true, targetId: true, useSitemap: true,
+  priorLastmod: true, onProgress: true, resumeFrom: true, onSignals: true, retryBackoffMs: true,
+  maxResults: true, site: true, searchOnly: true,
+};
+
+const KNOWN_TARGET_KEYS: Record<keyof CrawlTarget, true> = {
+  baseUrl: true, name: true, robotsPolicy: true, active: true, seeds: true, headers: true,
+};
+
+/** Unread keys already reported, so a 500-page crawl names each one once per process. */
+const WARNED_UNREAD_KEYS = new Set<string>();
+
+/** Test seam. */
+export function __clearUnreadKeyWarningsForTests(): void {
+  WARNED_UNREAD_KEYS.clear();
+}
+
+/** Warn, never throw: a caller's stored validators sit under a key the crawler does not read, and rejecting the call would break it. */
+function warnUnreadKeys(kind: 'option' | 'target', given: object, known: Record<string, true>): void {
+  for (const key of Object.keys(given)) {
+    const id = `${kind}.${key}`;
+    if (Object.hasOwn(known, key) || WARNED_UNREAD_KEYS.has(id)) continue;
+    WARNED_UNREAD_KEYS.add(id);
+    console.warn(`[olivercrawl] ${kind} key "${key}" is not read by the crawler and is ignored. Check its spelling and where it sits.`);
+  }
+}
+
 /** Crawl a single URL with the own lane. */
 export async function crawlWithOwnLane(
   target: CrawlTarget,
@@ -54,6 +89,8 @@ export async function crawlWithOwnLane(
   config: ResolvedConfig,
   options: CrawlOptions = {},
 ): Promise<CrawlResult> {
+  warnUnreadKeys('option', options, KNOWN_OPTION_KEYS);
+  warnUnreadKeys('target', target, KNOWN_TARGET_KEYS);
   const maxTextChars = options.maxTextChars ?? config.defaults.maxTextChars;
   const timeoutMs = options.timeoutMs ?? config.defaults.timeoutMs;
   const started = Date.now();
@@ -173,13 +210,13 @@ export async function crawlWithOwnLane(
     // while. The class is transient, as a 403 is in failure-class.ts: the refusal relents, so the caller retries later.
     if (REFUSAL_STATUSES.has(response.status)) {
       rememberBounded(REFUSED_UNTIL, host, Date.now() + Math.max(REFUSAL_COOLDOWN_MS, retryAfterMs ?? 0), MAX_REFUSED_HOSTS);
-      return { ok: false, reason: 'blocked', failureClass: 'transient', detail, lane: 'own', ...(retryAfterMs ? { retryAfterMs } : {}) };
+      return { ok: false, reason: 'blocked', failureClass: 'transient', detail, lane: 'own', status: response.status, ...(retryAfterMs ? { retryAfterMs } : {}) };
     }
-    // A 404 or 410 is the origin saying the page is gone, so no live rung can bring it back. Only the archive can.
+    // A 404 or 410 is the origin saying the page is gone, so no rung runs, the archive included: its copy would read as current.
     const gone = response.status === 404 || response.status === 410;
     const fallback = await ladder(detail, { liveRungs: !gone });
-    if (!fallback.ok && retryAfterMs) return { ...fallback, retryAfterMs };
-    return fallback;
+    if (fallback.ok) return fallback;
+    return { ...fallback, status: response.status, ...(retryAfterMs ? { retryAfterMs } : {}) };
   }
 
   const contentType = response.headers.get('content-type') || '';

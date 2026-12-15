@@ -50,7 +50,7 @@ async function archiveFallback(
     ...(config.archiveMaxAgeDays === undefined ? {} : { maxAgeDays: config.archiveMaxAgeDays }),
   });
   if (!archived.ok) return null;
-  return htmlRungResult(
+  const result = await htmlRungResult(
     config,
     options,
     url,
@@ -58,6 +58,9 @@ async function archiveFallback(
     { rung: 'archive', kind: 'fetch', free: true, quarantineDetail: 'Archived capture tripped the prompt-injection guard.' },
     { url, html: archived.html, contentType: 'text/html', bodyCapped: archived.truncated },
   );
+  // ARCHIVE-DATE-1: the capture date travels with the page, so a reader can see it is a copy from that day.
+  if (!result?.ok) return result;
+  return { ok: true, pages: [{ ...result.pages[0]!, capturedAt: archived.capturedAt }] };
 }
 
 type HtmlRung = { rung: string; kind: 'fetch' | 'render'; free: boolean; quarantineDetail: string };
@@ -91,7 +94,7 @@ async function htmlRungResult(
 export type LadderFlags = {
   /** An origin answered with a body that had no usable content. */
   bodyReceived?: boolean;
-  /** False when the origin said the page is gone (404 or 410): no live rung can bring it back, but the archive still can. */
+  /** False when the origin said the page is gone (404 or 410): no rung runs, the archive included, so a removed page is not read as current. */
   liveRungs?: boolean;
 };
 
@@ -162,8 +165,8 @@ export async function freeFallbackLadder(
   const withBodyFlag = (result: CrawlResult): CrawlResult =>
     result.ok || !bodyReceived ? result : { ...result, bodyReceived: true };
 
-  // Last, and only for an explicitly permitted target — see archiveFallback.
-  if (target.robotsPolicy === 'allow') {
+  // Last, and only for an explicitly permitted target that the origin has not called gone — see archiveFallback.
+  if (target.robotsPolicy === 'allow' && liveRungs) {
     const archived = await archiveFallback(url, config, options, started);
     // The archive capture is of the ORIGINAL url, so it is less wrong than a
     // live fetch of the new owner — but with archiveMaxAgeDays unset the
@@ -301,6 +304,15 @@ async function jinaFallback(
   started: number,
   priorDetail: string,
 ): Promise<CrawlResult> {
+  // The caller turned the reader rung off, so the address is not sent to the reader service.
+  if (config.jinaRung === false) {
+    return {
+      ok: false,
+      reason: 'unreachable',
+      detail: `${priorDetail} (Jina rung off: the caller turned it off, so the URL was not sent to the reader service.)`,
+      lane: 'own',
+    };
+  }
   // #158: the reader is a third party that fetches the address itself, so a token in its query is never sent to it.
   if (queryCarriesCredential(url)) {
     return {

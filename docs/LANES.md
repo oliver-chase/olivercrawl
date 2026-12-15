@@ -19,12 +19,12 @@ It is a ladder of rungs. Each runs only when the ones above it could not finish 
 | 7 | Local render | free | Local headless Chromium (`localRender: true` + `npx playwright install chromium`), for JS-only pages |
 | 8 | Remote render | yours | Your own render service (`browserRender`), for deployments that cannot run a browser |
 | 9 | Your proxy | yours | A `proxyFetch` function that routes the request through a proxy you run. Tried after a block and before Jina, so a blocked host costs a proxy request and no vendor credit. Skipped for a target that carries `headers` |
-| 10 | Jina Reader | free | Keyless public service; clears bot walls and JS shells the direct fetch can't. `jinaEndpoint` points at your own deployment of their Apache-2.0 build if you would rather not depend on a third party's uptime |
+| 10 | Jina Reader | free | Keyless public service; clears bot walls and JS shells the direct fetch can't. `jinaEndpoint` points at your own deployment of their Apache-2.0 build if you would rather not depend on a third party's uptime. `jinaRung: false` turns it off |
 | 11 | Internet Archive | free | **Off by default** (`useArchiveFallback`). Only for a target whose robots posture is explicitly `allow`, and only after every live rung has failed |
 
 ### When rungs 7–10 engage
 
-The recovery rungs run on any failure of the direct fetch, whatever the kind, with two exceptions: a 404 or 410 skips the live rungs and goes to the archive, and an unsupported content type runs no rung:
+The recovery rungs run on any failure of the direct fetch, whatever the kind, with two exceptions: a 404 or 410 runs no rung, the archive included, because the page is gone and an archived copy would read as current; and an unsupported content type runs no rung:
 
 - a **network error** (connection reset, DNS failure, timeout)
 - an **HTTP status** the fetch can't use — a 5xx
@@ -60,7 +60,7 @@ API is free and keyless, so it is a genuine free rung with no vendor behind it. 
 It is last by construction. An archived capture is older than the live page by
 definition, so preferring it would serve stale data silently; it runs when the
 alternative is nothing at all. `archiveMaxAgeDays` rejects captures beyond an
-age you choose.
+age you choose. An archived page carries `capturedAt`, the time of its capture.
 
 An archive fallback without these limits is simply a way to read what a site
 refused, which would make every other guard here decorative.

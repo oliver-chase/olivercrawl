@@ -35,11 +35,12 @@ if (result.ok && !result.notModified) {
 }
 ```
 
-Three details in that snippet matter:
+Four details in that snippet matter:
 
 - `userAgent` should carry a contact URL. A site operator who sees unexplained traffic blocks it, and the library warns once if the string has no contact
 - `robotsPolicy` is your decision about the target. Leave it out or set `'unknown'` and the crawl refuses to run, which is the safe default. Set `autoRobots: true` on the crawler to have it fetch and evaluate robots.txt itself, cached per host
 - `result.notModified` is true when you passed a stored `etag` and the server answered 304
+- A key on the options or the target that the crawler does not read, such as validators passed as `options.validators`, is ignored and logs a warning once that names it. The crawl still runs
 
 No API key, account or configuration file is needed. Pages are fetched from your own machine, so the default path costs bandwidth only.
 
@@ -64,7 +65,7 @@ Most pages answer a normal request, so the crawler starts there and moves to mor
 2. **Render it in a browser.** Some sites return a shell whose content appears after JavaScript runs. With `localRender: true` the page renders in local Chromium. Install it once with `npm install playwright` and `npx playwright install chromium`
 3. **Retry through your own proxy.** Set `proxyFetch` to a `fetch` that routes through a proxy you run, and a blocked page is retried there before any third party sees it. A target that carries credentials never uses it
 4. **Retry through Jina Reader.** Jina requests the page from its own servers and returns text, which gets past sites that reject automated clients. It is a third-party service, and it never sees a target that carries credentials
-5. **Read the archived copy.** The Internet Archive may hold a copy when every free method fails
+5. **Read the archived copy.** The Internet Archive may hold a copy when every free method fails. The copy is dated by `page.capturedAt`, and a page the site answers 404 or 410 for is never read from it
 6. **Call a paid API.** Firecrawl and Apify handle sites that defeat the earlier methods
 
 Steps 1 to 3 run on your machine or your own proxy. Step 4 uses a free public service. The archive step is off unless you set `useArchiveFallback: true`, and it runs only for a target whose robots posture is explicitly `allow`. Paid APIs are opt-in with `lanes: ['own', 'vendor']`, and an API key alone never triggers a paid request.
@@ -78,7 +79,7 @@ A crawl returns structured page objects:
 - `markdown` is the main content with its structure preserved. Give models this field
 - `text` is every visible word, including navigation and cookie banners
 - `contentKind` is `html`, `calendar`, `csv`, `json`, `feed`, `text` or `pdf`
-- `jsonLd` and `structuredData` hold the structured data the page publishes
+- `jsonLd` and `structuredData` hold the structured data the page publishes, and `structuredData.events` lists each schema.org event with its name, start, venue and price when published
 - `links` holds same-site links for pagination and detail pages
 - `contentSimhash` is a fingerprint of the text, and `crawlSite` uses it to report the same content under two URLs in `run.duplicates`
 - `httpEtag` is the validator to send on the next run
@@ -96,6 +97,7 @@ A failed page returns a result and does not throw, so one failure in a batch of 
 if (!result.ok) {
   result.reason;        // blocked, unreachable, empty, quarantined or no_lane_available
   result.failureClass;  // transient or structural
+  result.status;        // the HTTP status when the origin answered, e.g. 404
   result.detail;
   result.bodyReceived;  // true when the origin answered with a body that held no content
   result.retryAfterMs;  // set when the origin sent Retry-After

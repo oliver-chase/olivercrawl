@@ -268,10 +268,13 @@ Branch on `contentKind`, because `contentType` varies by server. On non-HTML kin
 
 ```ts
 page.likelyEmptyState;  // loaded, but appears to say nothing
+page.capturedAt;        // archive copies only: when the Internet Archive captured it
 page.extractorVersion;  // which extractor produced this
 ```
 
 `likelyEmptyState` flags pages that loaded and say nothing, such as "no results", "coming soon", parked domains and soft 404s. It is advisory, and the page is still returned in full, because an empty state is often a true fact worth recording.
+
+`capturedAt` is set only when the page came from the Internet Archive. That copy is older than the live page, so read it as stale. A page the origin answers 404 or 410 for is never read from the archive; it fails as `unreachable` with `HTTP 404`.
 
 `extractorVersion` lets an extraction improvement reach pages you already stored. Keep it beside the page, and re-process when it falls behind `EXTRACTOR_VERSION`.
 
