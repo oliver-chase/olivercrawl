@@ -3,6 +3,9 @@
 # Generated from a shared hook source, and `olivercode sync-hooks` replaces a hand edit made here.
 # Change a gate at that source.
 set -euo pipefail
+# Every content gate reads bytes. In a UTF-8 locale grep skips a line that holds a byte that is not UTF-8,
+# so a secret behind one would pass, and the C locale reads every byte.
+export LC_ALL=C
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
 # Git sets GIT_DIR when it runs a hook in a linked worktree, and `git -C <dir>` then takes
@@ -15,10 +18,13 @@ else
 fi
 # A commit checks only what it stages, so a clean commit says nothing about the rest of the tree.
 # `validate.sh --tree` sets this to run every gate over every tracked file.
-if [ "${OLIVERCODE_SCAN_TREE:-}" = 1 ]; then
+if [ -n "${OLIVERCODE_SCAN_BASE:-}" ]; then
+  STAGED_FILES=$(git -C "$REPO_ROOT" -c core.quotepath=off diff --name-only --no-renames --diff-filter=ACMT "$OLIVERCODE_SCAN_BASE..HEAD")
+  echo "  Pre-commit gates read the $(printf '%s' "$STAGED_FILES" | grep -c .) files changed since ${OLIVERCODE_SCAN_BASE:0:12}, a tree that passed."
+elif [ "${OLIVERCODE_SCAN_TREE:-}" = 1 ]; then
   STAGED_FILES=$(git -C "$REPO_ROOT" -c core.quotepath=off ls-files)
 else
-  STAGED_FILES=$(git -C "$REPO_ROOT" -c core.quotepath=off diff --cached --name-only --no-renames --diff-filter=ACM)
+  STAGED_FILES=$(git -C "$REPO_ROOT" -c core.quotepath=off diff --cached --name-only --no-renames --diff-filter=ACMT)
 fi
 cd "$REPO_ROOT"
 
@@ -39,17 +45,48 @@ staged_content() {
   fi
 }
 # TEXT_FILES is STAGED_FILES minus every binary file, so a gate that reads content never runs sed or grep
-# over a PNG, a font or a PDF. One `git grep -I` over the index lists the text files with git's own test
-# (a NUL in the first 8000 bytes, or a binary attribute), and the staged list is cut to those. A gate that
-# reads only names or sizes keeps using STAGED_FILES, so a staged binary still counts there.
-TEXT_FILES=""
-if [ -n "$STAGED_FILES" ]; then
-  TEXT_FILES=$(git -C "$REPO_ROOT" -c core.quotepath=off grep --cached -I --name-only -e '' 2>/dev/null \
-    | grep -Fxf - <(printf '%s\n' "$STAGED_FILES") || true)
-fi
-# gate_list FILE KEY prints each string in the JSON array KEY of the staged FILE.
+# over a PNG, a font or a PDF. A file is binary when its first 8000 staged bytes hold a NUL, git's own test, and no
+# .gitattributes entry changes that: a text file marked -diff or binary is still read. A gate that reads only names
+# or sizes keeps using STAGED_FILES, so a staged binary still counts there. A link and a file with no plain copy
+# in the snapshot count as text, because the commit records a link's target as its content. Without python3 every file counts as text.
+TEXT_FILES=$(printf '%s\n' "$STAGED_FILES" | python3 -c 'import os, sys
+root = os.fsencode(sys.argv[1])
+for name in sys.stdin.buffer.read().split(b"\n"):
+    path = os.path.join(root, name)
+    try:
+        binary = not os.path.islink(path) and b"\0" in open(path, "rb").read(8000)
+    except OSError:
+        binary = False
+    if name and not binary:
+        sys.stdout.buffer.write(name + b"\n")' "$OC_SNAPSHOT" 2>/dev/null) || TEXT_FILES="$STAGED_FILES"
+# Every file the index holds, which the repo-local gate reads too.
+INDEX_FILES=$(git -C "$REPO_ROOT" -c core.quotepath=off ls-files)
+# search_snapshot GREP_ARGS... prints the text files a gate has to read one by one: each one where one search
+# over the snapshot matches GREP_ARGS, and each one with no plain copy there. A failed search prints them all.
+search_snapshot() {
+  local file found="" unplain="" plain=()
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    if [ -f "$OC_SNAPSHOT/$file" ] && [ ! -L "$OC_SNAPSHOT/$file" ]; then
+      plain+=("./$file")   # grep reads a bare `-` as standard input
+    else
+      unplain="$unplain$file"$'\n'
+    fi
+  done <<< "$TEXT_FILES"
+  if [ ${#plain[@]} -gt 0 ]; then
+    # xargs returns one status for no match and for an error, so sh fails only on a grep status above 1.
+    if ! found=$(cd "$OC_SNAPSHOT" && printf '%s\0' "${plain[@]}" | xargs -0 sh -c 'grep "$@"; [ $? -le 1 ]' sh -l "$@" --); then
+      printf '%s\n' "$TEXT_FILES"
+      return
+    fi
+  fi
+  printf '%s' "$unplain"
+  [ -z "$found" ] || printf '%s\n' "$found" | sed 's|^\./||'
+}
+# gate_list FILE KEY [REV] prints each string in the JSON array KEY of FILE as REV (default HEAD) holds it.
 gate_list() {
-  git show ":$1" 2>/dev/null | tr '\n' ' ' \
+  # It reads the config from a commit, because a commit that edits the config would otherwise exempt itself.
+  git show "${3:-HEAD}:$1" 2>/dev/null | tr '\n' ' ' \
     | sed -n 's/.*"'"$2"'"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' \
     | grep -o '"[^"]*"' | sed 's/^"//; s/"$//' || true
 }
@@ -63,6 +100,20 @@ matches_glob() {
   return 1
 }
 
+# resolve_launcher prints the launcher: OLIVERCODE_LAUNCHER, else the first executable of `olivercode` on PATH, the path a passing validation recorded
+# and the scripts/olivercode of the checkout ~/.claude/CLAUDE.md links to, which is where `olivercode land` runs from. A recorded path
+# whose worktree is gone is skipped, so a plain push from a fleet-repo worktree resolves with no setup.
+resolve_launcher() {
+  local c oc
+  [ -n "${OLIVERCODE_LAUNCHER:-}" ] && { printf '%s' "$OLIVERCODE_LAUNCHER"; return; }
+  oc="$(readlink "$HOME/.claude/CLAUDE.md" 2>/dev/null || true)"
+  [ -n "$oc" ] && oc="$(dirname "$oc")/scripts/olivercode"
+  for c in "$(command -v olivercode 2>/dev/null || true)" "$(cat "${OLIVERCODE_HOME:-$HOME/.olivercode}/launcher" 2>/dev/null || true)" "$oc"; do
+    if [ -n "$c" ] && [ -x "$c" ]; then printf '%s' "$c"; return; fi
+  done
+}
+LAUNCHER="$(resolve_launcher)"
+
 VIOLATIONS=0
 
 # Failure log: each blocked commit adds one tab-separated line (time, repo, gate, reason) to a local
@@ -70,7 +121,6 @@ VIOLATIONS=0
 # the framework, where ~/.olivercode exists, or where OLIVERCODE_FAILURE_LOG names the file, so a clone
 # on anyone else's machine writes nothing outside the repo. A gate announces itself through
 # GATE_NAME, and the first BLOCKED line any gate prints becomes the reason.
-[ -n "${HOOK_DIR:-}" ] || { printf 'failure-log: build this fragment into a hook\n' >&2; exit 1; }
 OC_LOG_NAMED="${OLIVERCODE_FAILURE_LOG:+1}"
 OLIVERCODE_FAILURE_LOG="${OLIVERCODE_FAILURE_LOG:-${OLIVERCODE_HOME:-$HOME/.olivercode}/failures.log}"
 GATE_NAME="hook"
@@ -98,14 +148,17 @@ trap 'log_failure $?' EXIT
 # ─── Gate 1: Secrets ──────────────────────────────────────────────────────────
 GATE_NAME="Secrets"
 # Block commits containing API keys, tokens, JWTs, private keys.
-echo "[pre-commit] Gate 1/3: Secret scan..."
+echo "[pre-commit] Gate 1/4: Secret scan..."
 
-# The secret patterns both the pre-commit secrets gate and the pre-push scan build in, so the two never drift.
+# The secret patterns the pre-commit secrets gate, the pre-push scan and the audit's portability history scan
+# (skills/audit/scripts/portability.py) build in, so none of the three drifts from the others.
 SECRET_PATTERNS=(
   '[A-Za-z0-9_]{20,}:[A-Za-z0-9_\-]{30,}'   # Colon-separated tokens (bot tokens)
   'sk-[A-Za-z0-9]{20,}'                        # OpenAI/Anthropic-style keys
   'gh[pousr]_[A-Za-z0-9]{36}'                  # GitHub classic, OAuth, user, server and refresh tokens
   'github_pat_[A-Za-z0-9_]{22,}'               # GitHub fine-grained tokens
+  'sk-(proj|svcacct|admin)-[A-Za-z0-9_-]{20,}'   # OpenAI project, service-account and admin keys (hyphens and underscores, which the sk- rule above misses)
+  '[a-z][a-z0-9+.-]*://[^/[:space:]:@]+:[^/[:space:]@]{3,}@[^[:space:]]+'  # A password inside a connection URL, after the user name and before the host
   'sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}'        # Anthropic keys (hyphens, so the sk- rule above misses them)
   'glpat-[A-Za-z0-9_-]{20,}'                   # GitLab tokens
   'hf_[A-Za-z0-9]{30,}'                        # Hugging Face tokens
@@ -121,7 +174,7 @@ SECRET_PATTERNS=(
   'AIza[0-9A-Za-z_-]{35}'                      # Google API key
   'npm_[0-9A-Za-z]{36}'                        # npm access token
   '-----BEGIN [A-Z ]*PRIVATE KEY-----'         # Private keys (RSA/EC/DSA/OPENSSH/PKCS8) — matches "BEGIN <TYPE> PRIVATE KEY"
-  '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|AUTH|CREDENTIAL|token|secret|key|password|passwd|api_?key|access_?key|auth|credential|[Pp]assword|[Tt]oken|[Ss]ecret|[Aa]pi[Kk]ey|[Aa]ccess[Kk]ey|[Cc]redential)["'\'':= ]+[A-Za-z0-9!@#$%^&*_+/=~-]{20,}'  # Secret-named var assigned a 20+ char value; symbols count, code punctuation such as . ( ) [ ] does not (a bare hex-blob pattern false-positives on every git SHA/lockfile hash)
+  '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|AUTH|CREDENTIAL|key|passwd|api_?key|access_?key|auth|[Pp]assword|[Tt]oken|[Ss]ecret|[Aa]pi[Kk]ey|[Aa]ccess[Kk]ey|[Cc]redential)["'\'':= ]+[A-Za-z0-9!@#$%^&*_+/=~-]{20,}'  # Secret-named var assigned a 20+ char value; symbols count, code punctuation such as . ( ) [ ] does not (a bare hex-blob pattern false-positives on every git SHA/lockfile hash)
 )
 
 # secret_filter PATTERN: reads `grep -n` hits on stdin and prints those that hold a real secret.
@@ -129,16 +182,18 @@ SECRET_PATTERNS=(
 # Exempt: a line marked "secret-scan: allow", and a hit
 # whose every matched value is a placeholder (EXAMPLE, placeholder, your_key, a run of x).
 SECRET_PLACEHOLDER='EXAMPLE|[Ee]xample|[Pp]laceholder|PLACEHOLDER|[Yy]our[_-]?([Aa]pi[_-]?)?([Kk]ey|[Tt]oken|[Ss]ecret)|YOUR_|(^|[^A-Za-z0-9])[xX]{8,}([^A-Za-z0-9]|$)'
-# A generic `key`-style hit whose value is a lowercase hyphenated slug (wedding-invite-wildflower-5x7) is a name, not a
+# A generic `key`-style hit whose value is a lowercase hyphenated slug (my-asset-name-5x7) is a name, not a
 # credential: real secrets carry mixed case or no hyphens, and every vendor shape above is matched by its own pattern.
 secret_not_slug() {
   local m v
   while IFS= read -r m; do
     v=$(printf '%s' "$m" | sed -E "s/^[A-Za-z_]+[\"' :=]+//")
     # A UUID (8-4-4-4-12 hex) and a value after a password name are credentials, never slugs.
-    case "$pattern" in '(TOKEN|SECRET'*)
+    # Only the generic secret-named rule, which stays the last array entry, drops slugs.
+    if [ "$pattern" = "${SECRET_PATTERNS[${#SECRET_PATTERNS[@]}-1]}" ]; then
       [[ "$v" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || [[ "$m" =~ ^[Pp][Aa][Ss][Ss] ]] ||
-        { [[ "$v" =~ ^[a-z0-9]+(-[a-z0-9]+)+$ ]] && continue; } ;; esac
+        { [[ "$v" =~ ^[a-z0-9]+(-[a-z0-9]+)+$ ]] && continue; }
+    fi
     printf '%s\n' "$m"
   done
 }
@@ -153,18 +208,11 @@ secret_filter() {
   done
 }
 
-# One combined grep per file rules out every file that matches no pattern, and only the rest reach the
-# per-pattern loop below. A file matches the union exactly when it matches at least one pattern, so the
-# verdict is unchanged. grep -c reads to the end, so a large file never closes the pipe early.
-SECRET_CANDIDATES=""
-if [ -n "$TEXT_FILES" ]; then
-  SECRET_GREP_ARGS=()
-  for pattern in "${SECRET_PATTERNS[@]}"; do SECRET_GREP_ARGS+=(-e "$pattern"); done
-  while IFS= read -r file; do
-    count=$(staged_content "$file" 2>/dev/null | grep -cE "${SECRET_GREP_ARGS[@]}" || true)
-    if [ "${count:-0}" -gt 0 ]; then SECRET_CANDIDATES="${SECRET_CANDIDATES}${file}"$'\n'; fi
-  done <<< "$TEXT_FILES"
-fi
+# One shared search for any pattern rules out every file that matches none, and only the rest reach the
+# per-pattern loop below. A file matches the union exactly when it matches at least one pattern.
+SECRET_GREP_ARGS=()
+for pattern in "${SECRET_PATTERNS[@]}"; do SECRET_GREP_ARGS+=(-e "$pattern"); done
+SECRET_CANDIDATES="$(search_snapshot -E "${SECRET_GREP_ARGS[@]}")"
 if [ -n "$SECRET_CANDIDATES" ]; then
   secret_tmp=$(mktemp)
   while IFS= read -r file; do
@@ -178,7 +226,7 @@ if [ -n "$SECRET_CANDIDATES" ]; then
       # upstream, pipefail turns it into 141, and a large file with a secret passed.
       hits=$(grep -nE -e "$pattern" < "$secret_tmp" | secret_filter "$pattern" || true)
       if [ -n "$hits" ]; then
-        printf '%s\n' "$hits" | sed -n '1,3p'
+        printf '%s\n' "$hits" | cut -d: -f1 | sed -n '1,3p' | sed "s|^|  $file:|"   # the line number only: the line holds the secret
         echo "  BLOCKED: $file matches secret pattern: $pattern"
         VIOLATIONS=$((VIOLATIONS + 1))
       fi
@@ -202,9 +250,82 @@ echo "  Gate 1 passed."
 GATE_NAME="PII"
 # Block commits containing personal identifiers: home folder paths and email addresses.
 # A repo whose own files must hold a pattern, such as a gate that names the patterns it blocks, lists
-# those files under "exempt" in docs/PII-GATE.json, each with a line in "reasons".
-echo "[pre-commit] Gate 2/3: PII scan..."
+# those files under "exempt" in docs/PII-GATE.json. A personal address from git
+# history or user.email blocks even there, unless "publicAddresses" covers it, and so does a personal commit identity.
+echo "[pre-commit] Gate 2/4: PII scan..."
 PII_EXEMPT="$(gate_list docs/PII-GATE.json exempt)"
+
+# A test or mock file is scanned like any other, except that obvious placeholders may stay: example addresses,
+# the SSH form of a GitHub remote and a handful of fake home folders. A real path or address in a fixture blocks.
+strip_fixture_placeholders() {
+  case "$1" in
+    tests/*|*/tests/*|*.test.*|*_test.*|*__tests__*|*/mocks/*|*.mock.*|*_mock.*)
+      sed -E 's#[A-Za-z0-9._%+-]+@(example\.(com|org|net|invalid|test)|anthropic\.com)#X#g; s#git@github\.com#X#g; s#/(Users|home)/(example|someone|me|x)([/"'"'"' ]|$)#X\3#g' ;;
+    *) cat ;;
+  esac
+}
+
+# personal_rows and my_rows read tab-separated lines that start with an address and a name. The commit gate and the
+# push hook are built with this one copy. Its safe pattern is SAFE_EMAIL in the audit's portability.py.
+# personal_rows PUBLIC keeps each personal address: its domain has a dot, the safe pattern misses it and no
+# PUBLIC entry, an address or an @domain, covers it.
+personal_rows() {
+  PUBLIC="$1" SAFE='noreply|no-reply|@example\.|\.invalid$|\.test$|@localhost' awk -F'\t' '
+    BEGIN { n = split(tolower(ENVIRON["PUBLIC"]), entry, "\n"); for (i = 1; i <= n; i++) published[entry[i]] = 1 }
+    { address = tolower($1); domain = address; sub(/^.*@/, "@", domain) }
+    domain ~ /^@.*\./ && address !~ ENVIRON["SAFE"] && !(address in published) && !(domain in published)'
+}
+# my_rows keeps each line whose address is user.email or whose name is user.name. Git trims punctuation from the
+# ends of a name it records, so both names are compared without it.
+my_rows() {
+  MAIL="$(git config user.email || true)" NAME="$(git config user.name || true)" awk -F'\t' '
+    function bare(s) { gsub(/^[ .,:;"\047\\]+|[ .,:;"\047\\]+$/, "", s); return tolower(s) }
+    tolower($1) == tolower(ENVIRON["MAIL"]) || (bare($2) != "" && bare($2) == bare(ENVIRON["NAME"]))'
+}
+
+PII_PUBLIC="$(gate_list docs/PII-GATE.json publicAddresses)"
+
+# A tree scan commits nothing, so it reads no commit identity.
+if [ "${OLIVERCODE_SCAN_TREE:-}" != 1 ]; then
+  # ident_row ROLE prints the personal address and the name git would record for ROLE, or nothing.
+  ident_row() {
+    local ident mail
+    ident="$(git var "GIT_$1_IDENT" 2>/dev/null || true)"
+    mail="${ident##*<}"
+    printf '%s\t%s\n' "${mail%%>*}" "${ident% <*}" | personal_rows "$PII_PUBLIC"
+  }
+  PII_REFUSED=""
+  [ -z "$(ident_row COMMITTER)" ] || PII_REFUSED="committer"
+  [ -z "$(ident_row AUTHOR | my_rows)" ] || PII_REFUSED="${PII_REFUSED:+$PII_REFUSED and }author"
+  if [ -n "$PII_REFUSED" ]; then
+    echo "  BLOCKED: personal $PII_REFUSED address on a commit in a public repo."
+    echo "  Fix: git config user.email <your GitHub noreply address>. An amend keeps the old author, so add --reset-author."
+    echo "  An address published on purpose goes under \"publicAddresses\" in docs/PII-GATE.json, committed first under a noreply address."
+    VIOLATIONS=$((VIOLATIONS + 1))
+  fi
+fi
+
+# Publishing a file publishes the address in it, so no exemption or skipped path covers a personal address that
+# history or user.email holds. The list sits where no staged path can, and leaves with the snapshot.
+mkdir -p "$OC_SNAPSHOT/.git"
+PII_KNOWN="$OC_SNAPSHOT/.git/personal-addresses"
+{ git log --all --format='%ae%n%ce' 2>/dev/null || true; git config user.email || true; } \
+  | personal_rows "$PII_PUBLIC" | sort -u > "$PII_KNOWN"
+PII_HELD=$'\n'   # the files that hold one; the patterns below skip them, so no matching line prints the address
+if [ -s "$PII_KNOWN" ]; then
+  while IFS= read -r file; do
+    case "$file" in ''|docs/PII-GATE.json) continue ;; esac
+    # grep reads to the end, so staged_content never gets SIGPIPE, which pipefail would read as no match.
+    lines="$(staged_content "$file" 2>/dev/null | grep -niF -f "$PII_KNOWN" | cut -d: -f1 | sed -n '1,3p' | tr '\n' ' ' || true)"   # numbers only: the line holds the address
+    [ -n "$lines" ] || continue
+    echo "  BLOCKED: $file:${lines% } holds a personal address from git history or user.email."
+    PII_HELD="$PII_HELD$file"$'\n'
+    VIOLATIONS=$((VIOLATIONS + 1))
+  done <<< "$(search_snapshot -iF -f "$PII_KNOWN")"
+  if [ "$PII_HELD" != $'\n' ]; then
+    echo "  Fix: remove the address. One published on purpose goes under \"publicAddresses\" in docs/PII-GATE.json, committed first under a noreply address."
+  fi
+fi
 
 PII_PATTERNS=(
   '(^|[^[:alnum:]._/-])/Users/[A-Za-z0-9._-]+([/"'\'' ]|$)'                   # macOS home directory paths, with or without a trailing slash
@@ -212,30 +333,39 @@ PII_PATTERNS=(
   '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'  # Email addresses (any domain)
 )
 
-for pattern in "${PII_PATTERNS[@]}"; do
-  if [ -n "$TEXT_FILES" ]; then
-    while IFS= read -r file; do
-      case "$file" in
-        *.env.example|*/mocks/*|*.mock.*|*_mock.*|tests/*|*/tests/*|*.test.*|*_test.*|*__tests__*|.gitignore|docs/PII-GATE.json|.githooks/*) continue ;;
-      esac
-      matches_glob "$file" "$PII_EXEMPT" && continue
-      # Strip known non-PII strings before matching. `git@github.com` is the SSH form npm
-      # writes into package-lock.json for a git dependency, a protocol user on a public host,
-      # so a lockfile with a git dependency stays committable.
-      #
-      # The strip works on the match, so anything else on the same line is still scanned.
-      # Its class is positive and bounded to owner/repo, which is all a GitHub remote is,
-      # so a separator after the repo name ends the strip. The `#<sha>` fragment is left in
-      # place, since a tag name after it could hide an address. The left boundary stops a
-      # longer word such as `notgit@github.com` from anchoring the exemption.
-      if hits=$(staged_content "$file" 2>/dev/null | sed -E 's#(^|[^A-Za-z0-9._%+-])git\+ssh://git@github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#\1#g; s#(^|[^A-Za-z0-9._%+-])git@github\.com:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#\1#g' | grep -nE -e "$pattern"); then
-        echo "$hits"
+# One shared search names the files to read. Removing a placeholder below can join its neighbours into a match,
+# so the search also takes each placeholder: the address pattern covers all but the fixture home folders.
+PII_SEARCH=(-e '/(Users|home)/(example|someone|me|x)([/"'\'' ]|$)')
+for pattern in "${PII_PATTERNS[@]}"; do PII_SEARCH+=(-e "$pattern"); done
+PII_CANDIDATES="$(search_snapshot -E "${PII_SEARCH[@]}")"
+
+if [ -n "$PII_CANDIDATES" ]; then
+  while IFS= read -r file; do
+    case "$file" in
+      *.env.example|.gitignore|docs/PII-GATE.json|.githooks/*) continue ;;
+    esac
+    matches_glob "$file" "$PII_EXEMPT" && continue
+    case "$PII_HELD" in *$'\n'"$file"$'\n'*) continue ;; esac
+    # Strip known non-PII strings before matching. `git@github.com` is the SSH form npm
+    # writes into package-lock.json for a git dependency, a protocol user on a public host,
+    # so a lockfile with a git dependency stays committable.
+    #
+    # The strip works on the match, so anything else on the same line is still scanned.
+    # Its class is positive and bounded to owner/repo, which is all a GitHub remote is,
+    # so a separator after the repo name ends the strip. The `#<sha>` fragment is left in
+    # place, since a tag name after it could hide an address. The left boundary stops a
+    # longer word such as `notgit@github.com` from anchoring the exemption.
+    # The file is read once, and each pattern searches that text.
+    content="$(staged_content "$file" 2>/dev/null | sed -E 's#(^|[^A-Za-z0-9._%+-])git\+ssh://git@github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#\1#g; s#(^|[^A-Za-z0-9._%+-])git@github\.com:[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#\1#g' | strip_fixture_placeholders "$file" || true)"
+    for pattern in "${PII_PATTERNS[@]}"; do
+      if hits=$(printf '%s\n' "$content" | grep -nE -e "$pattern"); then
+        printf '%s\n' "$hits" | cut -d: -f1 | sed "s|^|  $file:|"   # the line number only: the line holds the address
         echo "  BLOCKED: $file contains PII matching pattern: $pattern"
         VIOLATIONS=$((VIOLATIONS + 1))
       fi
-    done <<< "$TEXT_FILES"
-  fi
-done
+    done
+  done <<< "$PII_CANDIDATES"
+fi
 
 if [ $VIOLATIONS -gt 0 ]; then
   echo ""
@@ -250,17 +380,8 @@ echo "  Gate 2 passed."
 
 # ─── Gate 3: Owner identifiers ────────────────────────────────────────────────
 GATE_NAME="Owner identifiers"
-# OWNER-ID-1. A shipped file cannot name the people or accounts behind the repo. The gate derives
-# the identifiers itself, so no hand-kept list exists: the full names, matched as one phrase, and the
-# email local parts of `git log` authors, the owner segment of the origin remote, and the string values of the account, shop, store, handle,
-# username, owner, brand and seller keys in the config files that docs/IDENTIFIER-GATE.json lists under "configGlobs". Each is
-# lowercased, kept at 5 characters or more, and matched on whole words, so a short name never matches
-# inside a longer word. Generic authors (noreply addresses, bots, Claude, GitHub) are ignored.
-#
-# Every staged file is scanned, markdown and tests included, except local data: the built-in
-# paths below, which are fixed in this gate, and the "localData" globs in docs/IDENTIFIER-GATE.json,
-# whose reasons are recorded there for readers. Fewer than one derivable identifier skips the gate.
-echo "[pre-commit] Gate 3/3: Owner identifiers..."
+# OWNER-ID-1. A shipped file cannot name the people or accounts behind the repo; docs/GATES.md, section Owner identifiers, says how the gate works.
+echo "[pre-commit] Gate 3/4: Owner identifiers..."
 ID_LIST="$(mktemp "${TMPDIR:-/tmp}/oc-identifiers.XXXXXX")"
 trap 'rc=$?; rm -f "$ID_LIST"; log_failure $rc' EXIT
 # The origin's owner/repo path, from an https or ssh remote.
@@ -270,8 +391,31 @@ case "$ID_ORIGIN" in
   *:*) ID_ORIGIN="${ID_ORIGIN#*:}" ;;
   *) ID_ORIGIN="" ;;
 esac
+# An org-owned repo shares its org name on purpose, so the org is allowed and only the committer's own identity is checked.
+ID_ORG=0
+if [ -n "$ID_ORIGIN" ]; then
+  # The account type is asked once per owner and kept under .git. A failed lookup is not kept, so it keeps the personal rule and asks again next commit.
+  ID_CACHE="$(git rev-parse --git-path oc-owner-type 2>/dev/null || true)"
+  ID_TYPE=""
+  if [ -f "$ID_CACHE" ]; then
+    IFS=' ' read -r id_cached_owner id_cached_type < "$ID_CACHE" || true
+    [ "${id_cached_owner:-}" = "${ID_ORIGIN%%/*}" ] && ID_TYPE="${id_cached_type:-}"
+  fi
+  if [ -z "$ID_TYPE" ] && command -v gh >/dev/null 2>&1; then
+    ID_TYPE="$("${LAUNCHER:-olivercode}" gh-limit run -- gh api "users/${ID_ORIGIN%%/*}" --jq .type 2>/dev/null || true)"
+    if [ -n "$ID_TYPE" ] && [ -n "$ID_CACHE" ]; then printf '%s %s\n' "${ID_ORIGIN%%/*}" "$ID_TYPE" > "$ID_CACHE" 2>/dev/null || true; fi
+  fi
+  [ "$ID_TYPE" = "Organization" ] && ID_ORG=1
+fi
+id_authors() {
+  if [ "$ID_ORG" = 1 ]; then
+    printf '%s\t%s\n' "$(git config user.name 2>/dev/null || true)" "$(git config user.email 2>/dev/null || true)"
+  else
+    git log --format='%an%x09%ae' 2>/dev/null
+  fi
+}
 {
-  git log --format='%an%x09%ae' 2>/dev/null | sort -u | while IFS="$(printf '\t')" read -r id_name id_mail; do
+  id_authors | sort -u | while IFS="$(printf '\t')" read -r id_name id_mail; do
     id_name_lc="$(printf '%s' "$id_name" | tr 'A-Z' 'a-z')"
     id_mail_lc="$(printf '%s' "$id_mail" | tr 'A-Z' 'a-z')"
     case "$id_name_lc$id_mail_lc" in *"[bot]"*|*"-bot@"*) continue ;; esac
@@ -286,7 +430,7 @@ esac
       *@*) printf '%s\n' "${id_mail_lc%@*}" | sed 's/+.*//' ;;
     esac
   done
-  printf '%s\n' "${ID_ORIGIN%%/*}" | tr 'A-Z' 'a-z'
+  [ "$ID_ORG" = 1 ] || printf '%s\n' "${ID_ORIGIN%%/*}" | tr 'A-Z' 'a-z'
   gate_list docs/IDENTIFIER-GATE.json configGlobs | while IFS= read -r id_glob; do
     git ls-files | while IFS= read -r id_cfg; do
       case "$id_cfg" in $id_glob) git show ":$id_cfg" 2>/dev/null ;; esac
@@ -296,16 +440,23 @@ esac
 } | awk 'length($0) >= 5' | grep '[a-z]' | grep -vxE '#[0-9a-f]+|[0-9]+' \
   | grep -vxE 'claude|github|anthropic|noreply|no-reply|copilot|dependabot|renovate|root|user|users|test|tests|admin|unknown|none|null|example|local|localhost|bot|runner|support|hello|contact|office|sales|info|team|help|billing|mail|email|webmaster|postmaster|abuse|security|press|marketing|careers|jobs' \
   | sort -u > "$ID_LIST" || true
-if [ ! -s "$ID_LIST" ]; then
+# The owner's neverShip terms (olivercode.local.json) skip the five-character floor and match with or without punctuation between words.
+ID_NEVER="$(mktemp "${TMPDIR:-/tmp}/oc-identifier-never.XXXXXX")"
+trap 'rc=$?; rm -f "$ID_LIST" "$ID_NEVER" "${ID_SELF:-}" "${ID_RE:-}"; log_failure $rc' EXIT
+ID_TERMS=""
+[ -z "$LAUNCHER" ] || ID_TERMS="$("$LAUNCHER" never-ship 2>/dev/null)" || ID_TERMS=""
+printf '%s\n' "$ID_TERMS" | tr 'A-Z' 'a-z' | LC_ALL=C tr '[:punct:]' ' ' | tr -s ' ' | sed 's/^ //; s/ $//' | grep . | sort -u > "$ID_NEVER" || true
+[ -s "$ID_NEVER" ] || echo "  The neverShip list was not read (none in olivercode.local.json, or no olivercode launcher was found)."
+if [ ! -s "$ID_LIST" ] && [ ! -s "$ID_NEVER" ]; then
   echo "  Gate 3 skipped (no owner identifier can be derived from git or docs/IDENTIFIER-GATE.json)."
 else
   # A project names itself: its origin path, its repo name (also spaced) and its package name are not owner data, so a
   # line is matched after those strings are removed. A bare author name in prose still blocks.
   ID_SELF="$(mktemp "${TMPDIR:-/tmp}/oc-identifier-self.XXXXXX")"
   ID_RE="$(mktemp "${TMPDIR:-/tmp}/oc-identifier-re.XXXXXX")"
-  trap 'rc=$?; rm -f "$ID_LIST" "$ID_SELF" "$ID_RE"; log_failure $rc' EXIT
   # A name is written with any punctuation between its words ("Kesh-Ulster", "O'Neill"), so the words join on non-alphanumerics.
   sed -e 's/[][().*+?{}|^$\\]/\\&/g' -e 's/ /[^a-zA-Z0-9]+/g' "$ID_LIST" > "$ID_RE"
+  sed 's/ /[^a-zA-Z0-9]*/g' "$ID_NEVER" >> "$ID_RE"
   {
     id_self_path="${ID_ORIGIN%.git}"
     printf '%s\n' "$id_self_path"
@@ -320,10 +471,13 @@ try: print(json.load(sys.stdin).get("name",""))
 except Exception: pass' || true
   } | awk 'length($0) >= 5' | sort -u > "$ID_SELF"
   ID_MATCHER='import re, sys
+sys.stdin.reconfigure(encoding="utf-8", errors="replace")
 words = [w.strip() for w in open(sys.argv[1]) if w.strip()]
+never = [w.strip() for w in open(sys.argv[3]) if w.strip()]
 selfs = sorted((w.strip() for w in open(sys.argv[2]) if w.strip()), key=len, reverse=True)
-join = lambda w: r"[^A-Za-z0-9]+".join(re.escape(p) for p in w.split())
-pattern = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(join(w) for w in words) + r")(?![A-Za-z0-9_])", re.I) if words else None
+join = lambda w, gap: gap.join(re.escape(p) for p in w.split())
+terms = [join(w, r"[^A-Za-z0-9]+") for w in words] + [join(w, r"[^A-Za-z0-9]*") for w in never]
+pattern = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(terms) + r")(?![A-Za-z0-9_])", re.I) if terms else None
 for number, line in enumerate(sys.stdin, 1):
     for own in selfs:
         line = re.sub(re.escape(own), " ", line, flags=re.I)
@@ -332,44 +486,59 @@ for number, line in enumerate(sys.stdin, 1):
   ID_LOCAL="$(gate_list docs/IDENTIFIER-GATE.json localData)"
   ID_HITS=0
   command -v python3 >/dev/null 2>&1 || { echo "  BLOCKED: python3 is needed to check owner identifiers."; exit 1; }
+  ID_CANDIDATES="$(search_snapshot -iwE -f "$ID_RE")"
   while IFS= read -r id_file; do
     [ -n "$id_file" ] || continue
     case "$id_file" in
       .secrets/*|scratch/*|.githooks/*|docs/backlog-config.json|docs/IDENTIFIER-GATE.json) continue ;;
     esac
     matches_glob "$id_file" "$ID_LOCAL" && continue
-    # grep finds the candidates fast and reads the whole file, so the reader never gets SIGPIPE; python re-reads only a file
-    # that has a candidate, with the project's own names removed.
-    id_found="$(staged_content "$id_file" 2>/dev/null | grep -iwEf "$ID_RE" >/dev/null && staged_content "$id_file" 2>/dev/null | python3 -c "$ID_MATCHER" "$ID_LIST" "$ID_SELF" || true)"
+    # The search above found the candidates fast; python re-reads each one, with the project's own names removed. A matcher
+    # that exits with an error blocks, because a file it never judged must not pass.
+    if ! id_found="$(staged_content "$id_file" 2>/dev/null | python3 -c "$ID_MATCHER" "$ID_LIST" "$ID_SELF" "$ID_NEVER")"; then
+      echo "  $id_file could not be checked for owner identifiers"
+      ID_HITS=$((ID_HITS + 1))
+      continue
+    fi
     if [ -n "$id_found" ]; then
       while IFS= read -r id_line; do
         echo "  $id_file:${id_line%%:*} names the owner"
       done <<< "$id_found"
       ID_HITS=$((ID_HITS + 1))
     fi
-  done <<< "$TEXT_FILES"
+  done <<< "$ID_CANDIDATES"
   if [ "$ID_HITS" -gt 0 ]; then
-    echo "  BLOCKED: $ID_HITS file(s) contain an identifier derived from git authors, the remote owner or config."
+    echo "  BLOCKED: $ID_HITS file(s) contain an identifier derived from git authors, the remote owner or config, or a neverShip term."
     echo "  Replace it with a placeholder such as my-shop, or list the file under \"localData\" in docs/IDENTIFIER-GATE.json with a reason."
     exit 1
   fi
   echo "  Gate 3 passed ($(wc -l < "$ID_LIST" | tr -d ' ') identifiers derived)."
 fi
 
-# ─── Version files ────────────────────────────────────────────────────────────
-GATE_NAME="Version files"
-# VERSION-FILES-1. VERSION and CHANGELOG.md belong to the daily cut (`olivercode version-cut`, docs/VERSIONING.md),
-# so an ordinary commit cannot stage either one. The cut sets OLIVERCODE_VERSION_CUT=1 for its own commit.
-# `validate.sh --tree` stages nothing, so the tree scan skips this gate.
-if [ "${OLIVERCODE_SCAN_TREE:-}" != 1 ] && [ "${OLIVERCODE_VERSION_CUT:-}" != 1 ]; then
-  VERSION_STAGED="$(printf '%s\n' "$STAGED_FILES" | grep -xE 'VERSION|CHANGELOG\.md' || true)"
-  if [ -n "$VERSION_STAGED" ]; then
-    echo "  BLOCKED: $(printf '%s' "$VERSION_STAGED" | tr '\n' ' ')belongs to the daily version cut and no ordinary commit edits it."
-    echo "  Unstage it with: git restore --staged VERSION CHANGELOG.md"
-    echo "  The cut writes both files once per day of activity (docs/VERSIONING.md)."
-    exit 1
-  fi
+# ─── Gate 4: Archive files ────────────────────────────────────────────────────
+GATE_NAME="Archive files"
+# ARCHIVE-FILES-1. Backup and temporary archive files (.bak, .tmp, .swp, .swo, ~)
+# should not be committed. These are typically editor artifacts or manual backups.
+echo "[pre-commit] Gate 4/4: Archive files..."
+
+ARCHIVE_VIOLATIONS=""
+if [ -n "$STAGED_FILES" ]; then
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    case "$file" in
+      *.bak|*.tmp|*.swp|*.swo|*~) ARCHIVE_VIOLATIONS="${ARCHIVE_VIOLATIONS}${file}"$'\n' ;;
+    esac
+  done <<< "$STAGED_FILES"
 fi
+
+if [ -n "$ARCHIVE_VIOLATIONS" ]; then
+  printf '%s' "$ARCHIVE_VIOLATIONS" | sed 's/^/  /'
+  echo "  BLOCKED: $(printf '%s' "$ARCHIVE_VIOLATIONS" | tr '\n' ' ')archive or temporary file(s) cannot be committed."
+  exit 1
+fi
+
+
+echo "  Gate 4 passed."
 
 # ─── Repo-local gates ─────────────────────────────────────────────────────────
 GATE_NAME="Repo-local gates"
@@ -377,9 +546,16 @@ GATE_NAME="Repo-local gates"
 # docs/SUITE-CHECKS.json lists each check as {"name", "files": [globs], "command"}; a check runs on the
 # staged files that match its globs, with those files as its arguments, and a non-zero exit blocks the commit
 # (SUITE-CHECKS-1). The unit tests read the same file, so the commit gate and the tests run one list.
-if [ -f "$REPO_ROOT/docs/SUITE-CHECKS.json" ] && command -v python3 >/dev/null 2>&1; then
+# Unlike the content gates, which read the staged bytes, a repo-local check sees the working copy.
+if [ -f "$REPO_ROOT/docs/SUITE-CHECKS.json" ] && ! command -v python3 >/dev/null 2>&1; then
+  echo "  BLOCKED: python3 is needed to run docs/SUITE-CHECKS.json and was not found."
+  exit 1
+fi
+if [ -f "$REPO_ROOT/docs/SUITE-CHECKS.json" ]; then
   echo "[pre-commit] Suite checks..."
-  STAGED_FILES="$STAGED_FILES" python3 -c '
+  # A BLOCKED line a python print writes bypasses the echo override that records a failure's
+  # reason, so the output is captured here and replayed through echo instead of printed directly.
+  SUITE_OUTPUT="$(STAGED_FILES="$STAGED_FILES" python3 -c '
 import fnmatch, json, os, shlex, subprocess, sys
 root = sys.argv[1]
 try:
@@ -399,8 +575,26 @@ for check in checks:
         print("  BLOCKED: suite check %s failed on %d staged file(s)." % (check.get("name", check["command"]), len(hit)))
         print("\n".join("  " + l for l in (done.stdout + done.stderr).strip().splitlines()[-20:]))
 sys.exit(1 if failed else 0)
-' "$REPO_ROOT" || exit 1
+' "$REPO_ROOT")" || SUITE_RC=$?
+  : "${SUITE_RC:=0}"
+  [ -z "$SUITE_OUTPUT" ] || echo "$SUITE_OUTPUT"
+  [ "$SUITE_RC" -eq 0 ] || exit 1
 fi
+# PORTABILITY-1. Each skill that holds a staged file is scanned as the index holds it.
+# The framework's own checkout runs its own scan, and any other repo the installed audit skill's.
+case $'\n'"$INDEX_FILES"$'\n'"$STAGED_FILES"$'\n' in
+  *$'\n'SKILL.md$'\n'* | */SKILL.md$'\n'*)
+    PORTABILITY="$HOME/.claude/skills/audit/scripts/portability.py"
+    [ ! -f "$REPO_ROOT/scripts/olivercode" ] || PORTABILITY="$REPO_ROOT/skills/audit/scripts/portability.py"
+    # A copy from before --staged would scan the whole repo and its history, so it counts as not installed.
+    if command -v python3 >/dev/null 2>&1 && grep -qs -e '--staged' "$PORTABILITY"; then
+      echo "[pre-commit] Portability..."
+      printf '%s\n' "$STAGED_FILES" | python3 "$PORTABILITY" --staged "$REPO_ROOT" \
+        || { echo "  BLOCKED: the skill portability check failed. Apply the fix each row names, then stage it."; exit 1; }
+    else
+      echo "[pre-commit] Portability was not checked: it needs python3 and a current audit skill."
+    fi ;;
+esac
 # A repo's own executable .githooks/pre-commit.local. The file is not part
 # of this template, so sync-hooks never overwrites it. It gets the staged file list on
 # stdin and blocks the commit by exiting non-zero.

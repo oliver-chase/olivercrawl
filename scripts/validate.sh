@@ -21,11 +21,9 @@ if [[ -z "${VALIDATE_QUEUE_SLOT:-}" ]]; then
   fi
 fi
 
-if [[ -x .githooks/pre-commit ]]; then
-  echo "=== validate: pre-commit gates ==="
-  # The tree scan runs every gate over every tracked file, so validation sees what a commit would not.
-  OLIVERCODE_SCAN_TREE=1 bash .githooks/pre-commit
-fi
+echo "=== validate: pre-commit gates ==="
+# The tree scan runs every gate over every tracked file, so validation sees what a commit would not.
+OLIVERCODE_SCAN_TREE=1 bash .githooks/pre-commit
 
 echo "=== validate: structure contract ==="
 node scripts/check-structure-contract.mjs
@@ -39,6 +37,8 @@ if [[ -f .private-patterns ]]; then
     echo "validate: a tracked file contains a string listed in .private-patterns" >&2
     exit 1
   fi
+else
+  echo "=== validate: private patterns skipped, no .private-patterns file ===" >&2
 fi
 
 # typecheck, tests, comment budget and the decisions ledger
