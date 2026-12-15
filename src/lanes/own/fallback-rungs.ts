@@ -311,6 +311,11 @@ async function jinaFallback(
       bodyCapped: jina.truncated,
     });
     if (isQuarantined(page)) return quarantined(config, url, started, 'Prompt-injection signals in fallback content.', page);
+    // #157: the reader can return a security notice in place of the page. That is a blocked failure, never stored content.
+    if (looksLikeBlockPage(jina.text)) {
+      emitUsage(config, { lane: 'own', rung: 'jina', kind: 'fetch', url, ok: false, latencyMs: Date.now() - started, error: 'block page' });
+      return { ok: false, reason: 'blocked', detail: priorDetail, lane: 'own' };
+    }
 
     emitUsage(config, { lane: 'own', rung: 'jina', kind: 'fetch', url, ok: true, latencyMs: Date.now() - started, costUsd: 0 });
     return { ok: true, pages: [page] };

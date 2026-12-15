@@ -9,6 +9,7 @@ import { publicDns } from '../helpers';
 // reported success while delivering the wall.
 
 const target: CrawlTarget = { baseUrl: 'https://site.example.com', robotsPolicy: 'allow', active: true };
+const deps = { userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns };
 
 const BLOCK_HTML =
   '<html><head><title>Attention Required! | Cloudflare</title></head><body><main>' +
@@ -54,7 +55,7 @@ describe('a rendered block page does not end the ladder', () => {
       return new Response(BLOCK_HTML, { status: 200, headers: { 'content-type': 'text/html' } });
     }) as typeof fetch;
 
-    const crawler = createCrawler({ userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns });
+    const crawler = createCrawler(deps);
     const result = await crawler.crawl(target, 'https://site.example.com/x');
 
     expect(result.ok).toBe(true);
@@ -78,8 +79,7 @@ describe('a rendered block page does not end the ladder', () => {
     }) as typeof fetch;
 
     const crawler = createCrawler({
-      userAgent: 'T/1 (+https://t.example.com)',
-      dnsLookup: publicDns,
+      ...deps,
       browserRender: { url: 'https://render.example.com' },
     });
     const result = await crawler.crawl(target, 'https://site.example.com/x');
@@ -88,5 +88,21 @@ describe('a rendered block page does not end the ladder', () => {
     if (!result.ok || result.notModified) throw new Error('expected pages');
     // The render "succeeded" but produced the wall — Jina's real content wins.
     expect(result.pages[0]!.rung).toBe('jina');
+  });
+
+  // #157: when the reader itself returns a security notice, that is a blocked failure, not stored content.
+  test('a reader reply that is a verification notice is a blocked failure', async () => {
+    const notice =
+      'Title: Site check\n\nURL Source: https://site.example.com/x\n\nMarkdown Content:\n' +
+      'Verifying you are human. This may take a few seconds. Please wait while we check your browser before ' +
+      'the page loads. This website is using a security service to protect itself from online attacks. ' +
+      'Performance and security by a content delivery network.';
+    const reply = async (input: RequestInfo | URL): Promise<Response> =>
+      String(input).includes('r.jina.ai') ? new Response(notice, { status: 200 }) : new Response('denied', { status: 403 });
+    globalThis.fetch = reply as typeof fetch;
+
+    const result = await createCrawler(deps).crawl(target, 'https://site.example.com/x');
+
+    expect(result.ok ? null : result.reason).toBe('blocked');
   });
 });
