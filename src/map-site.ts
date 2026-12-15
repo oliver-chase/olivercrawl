@@ -60,26 +60,28 @@ export async function mapSite(
   // Canonical identity, so /events and /events/ do not both take a slot —
   // the same rule crawlSite dedups with.
   const byKey = new Map<string, string>();
-  const add = (url: string) => {
+  const sources = { sitemap: 0, feeds: 0, homepageLinks: 0 };
+  // A duplicate returns true without counting: only a URL that takes a slot is
+  // credited to its source, so the source counts sum to urls.length.
+  const add = (url: string, source: 'sitemap' | 'homepageLinks') => {
     const key = urlDedupKey(url);
     if (!key || byKey.has(key)) return true;
     if (byKey.size >= maxUrls) return false;
     byKey.set(key, url);
+    sources[source]++;
     return true;
   };
 
-  const sources = { sitemap: 0, feeds: 0, homepageLinks: 0 };
   let truncated = false;
 
   // 1. The site's own list. One request for potentially hundreds of URLs,
   //    which is the whole reason this function is cheap.
   const sitemapUrls = await crawler.discoverSeeds(target, maxUrls).catch(() => [] as string[]);
   for (const url of sitemapUrls) {
-    if (!add(url)) {
+    if (!add(url, 'sitemap')) {
       truncated = true;
       break;
     }
-    sources.sitemap++;
   }
 
   if (options.sitemapOnly) {
@@ -96,11 +98,10 @@ export async function mapSite(
     const page = home.pages[0];
     if (page) {
       for (const link of page.links) {
-        if (!add(link.url)) {
+        if (!add(link.url, 'homepageLinks')) {
           truncated = true;
           break;
         }
-        sources.homepageLinks++;
       }
 
       // Feeds are worth calling out separately: a site's ICS or RSS is

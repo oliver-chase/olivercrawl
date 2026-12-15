@@ -53,7 +53,9 @@ describe('mapSite finds URLs cheaply', () => {
     expect(map.urls).toContain('https://venue.example.com/calendar');
     expect(map.urls).toContain('https://venue.example.com/menu');
     expect(map.sources.sitemap).toBe(2);
-    expect(map.sources.homepageLinks).toBeGreaterThan(0);
+    // /a and /a/ repeat the sitemap's /a, so only the 4 new links count.
+    expect(map.sources.homepageLinks).toBe(4);
+    expect(map.sources.sitemap + map.sources.homepageLinks).toBe(map.urls.length);
   });
 
   test('fetches ONE page body — the homepage', async () => {
