@@ -32,7 +32,8 @@ export function createStoreSession(args: {
       if (!final && Date.now() - lastSavedAt < storeIntervalMs) return;
       lastSavedAt = Date.now();
       // Chained, so snapshots reach the store in order, and a failing store cannot reach the crawl.
-      const state: CrawlState = { progress, schedule: { ...schedule }, validators: { ...validators }, lastmod: { ...checkedLastmod } };
+      // A URL this run did not fetch (skipped, or failed) keeps the validator the store already had for it.
+      const state: CrawlState = { progress, schedule: { ...schedule }, validators: { ...(loaded?.validators ?? {}), ...validators }, lastmod: { ...checkedLastmod } };
       saving = saving
         .then(() => store.save(storeKey, state))
         .catch((error: unknown) => {

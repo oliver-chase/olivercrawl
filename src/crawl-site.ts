@@ -72,6 +72,7 @@ export async function crawlSite(
   const lastmod: Record<string, string> = {};
   const session = createStoreSession({ store, storeKey, persistEnabled: Boolean(options.store), storeIntervalMs: options.storeIntervalMs ?? 1000, loaded, validators, lastmod });
   const schedule = session.schedule;
+  const resumedFromStore = !options.resumeFrom && Boolean(loaded?.progress);
   options = {
     ...options,
     resumeFrom: options.resumeFrom ?? loaded?.progress ?? undefined,
@@ -222,8 +223,10 @@ export async function crawlSite(
     }
   };
 
-  // Pages a resumed run already collected count against maxPages.
-  const alreadyCollected = options.resumeFrom?.collected ?? 0;
+  // Pages a resumed run already collected count against maxPages. Stored progress that already reached maxPages
+  // used up its budget: the next run from the store gets a full budget of its own.
+  const storedCollected = options.resumeFrom?.collected ?? 0;
+  const alreadyCollected = resumedFromStore && storedCollected >= maxPages ? 0 : storedCollected;
   const deadline = options.maxDurationMs ? Date.now() + options.maxDurationMs : Infinity;
 
   const concurrency = Math.max(1, Math.floor(options.concurrency ?? 1));

@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createCrawler } from '@/index';
 import { crawlSite, crawlSites } from '@/crawl-site';
-import type { CrawlStore, CrawlState } from '@/crawl-store';
+import { createMemoryCrawlStore, type CrawlStore, type CrawlState } from '@/crawl-store';
 import type { CrawlTarget, UsageEvent } from '@/core/types';
 import { linkedDoc as doc, publicDns, site } from '../helpers';
 
@@ -10,6 +10,16 @@ import { linkedDoc as doc, publicDns, site } from '../helpers';
 
 const ua = 'T/1 (+https://t.example/bot)';
 const html = { 'content-type': 'text/html; charset=utf-8' };
+
+// A site whose root links to /a../d, each page with an ETag. Paths in `failing` answer 500.
+const sitePages = (fetched: string[], failing: Set<string>) => (async (input: RequestInfo | URL) => {
+  const url = new URL(String(input));
+  if (url.pathname === '/robots.txt') return new Response('', { status: 404 });
+  fetched.push(url.pathname);
+  if (failing.has(url.pathname)) return new Response('no', { status: 500 });
+  const links = url.pathname === '/' ? ['/a', '/b', '/c', '/d'] : [];
+  return new Response(doc(links), { status: 200, headers: { ...html, etag: `"${url.pathname}"` } });
+}) as typeof fetch;
 
 describe('eight requests in flight', () => {
   test('one origin that allows eight runs eight together', async () => {
@@ -106,13 +116,7 @@ describe('a store that holds only JSON', () => {
       save: (key, state) => void disk.set(key, JSON.stringify(state)),
     };
     const fetched: string[] = [];
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const url = new URL(String(input));
-      if (url.pathname === '/robots.txt') return new Response('', { status: 404 });
-      fetched.push(url.pathname);
-      const links = url.pathname === '/' ? ['/a', '/b', '/c', '/d'] : [];
-      return new Response(doc(links).replace('concerts', `concerts ${url.pathname}`), { status: 200, headers: html });
-    }) as typeof fetch;
+    globalThis.fetch = sitePages(fetched, new Set());
     const base = { followLinks: true, maxDepth: 1, storeIntervalMs: 0, nearDuplicateDistance: -1, store, recrawlMinIntervalMs: 3_600_000 };
     const first = await crawlSite(createCrawler({ userAgent: ua, dnsLookup: publicDns }), site('resume.example.com'), { ...base, maxPages: 3 });
     expect(first.truncated).toBe(true);
@@ -121,6 +125,40 @@ describe('a store that holds only JSON', () => {
     const second = await crawlSite(createCrawler({ userAgent: ua, dnsLookup: publicDns }), site('resume.example.com'), { ...base, maxPages: 10 });
     expect(fetched.slice(done.length).filter((p) => done.includes(p))).toEqual([]);
     expect(first.pages.length + second.pages.length).toBe(5);
+  });
+});
+
+describe('a store across runs', () => {
+  const runWith = (store: CrawlStore, host: string, extra: object) =>
+    crawlSite(createCrawler({ userAgent: ua, dnsLookup: publicDns }), site(host), { followLinks: true, maxDepth: 1, storeIntervalMs: 0, nearDuplicateDistance: -1, store, recrawlMinIntervalMs: 3_600_000, ...extra });
+
+  test('a run that stopped at maxPages fetches its remaining pages on the next run', async () => {
+    const store = createMemoryCrawlStore();
+    const fetched: string[] = [];
+    globalThis.fetch = sitePages(fetched, new Set());
+    const first = await runWith(store, 'budget.example.com', { maxPages: 3 });
+    expect(first.truncated).toBe(true);
+    const second = await runWith(store, 'budget.example.com', { maxPages: 3 });
+    expect(second.pages.length).toBe(2);
+    expect(fetched.length).toBe(5);
+  });
+
+  test('validators a run did not fetch again stay in the store', async () => {
+    const store = createMemoryCrawlStore();
+    const failing = new Set<string>();
+    globalThis.fetch = sitePages([], failing);
+    const target = site('validators.example.com');
+    await runWith(store, 'validators.example.com', { maxPages: 10, maxRetries: 0, recrawlMinIntervalMs: 1 });
+    const before = (await store.load(target.baseUrl))!.validators;
+    expect(Object.keys(before).length).toBe(5);
+
+    failing.add('/a');
+    await new Promise((r) => setTimeout(r, 5));
+    await runWith(store, 'validators.example.com', { maxPages: 10, maxRetries: 0, recrawlMinIntervalMs: 1 });
+    const after = (await store.load(target.baseUrl))!.validators;
+    expect(Object.keys(after).length).toBe(5);
+    const aKey = Object.keys(before).find((k) => k.endsWith('/a'))!;
+    expect(after[aKey]).toEqual(before[aKey]);
   });
 });
 
