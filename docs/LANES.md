@@ -36,6 +36,8 @@ The ladder is defined in exactly one function (`freeFallbackLadder` in `src/lane
 
 One rung is skipped conditionally: **a target carrying `headers` (credentials) never reaches rungs 7 to 10.** Jina is a public third-party service that fetches the URL itself, so sending it a members-only URL would disclose that URL and its query string to a party you never agreed to share it with — and it would fail regardless, because Jina has none of your credentials. The render rungs are skipped too, because neither one receives the target's headers: the page would render logged out, and a login page could replace the real one. The proxy is skipped because the library cannot vouch for what a proxy does with credentials.
 
+A token in the query string is treated the same way for the two third-party rungs. An address whose query has a credential parameter (`token`, `key`, `api_key`, `secret`, `sig`, and a few more, matched by name) never goes to Jina or the archive, though the render rungs and the proxy still see it. Values are not inspected, so a token under another name is not caught.
+
 ### The archive rung, and why it is gated
 
 Rung 11 reads the Internet Archive when every live rung has failed. The CDX
@@ -48,6 +50,8 @@ API is free and keyless, so it is a genuine free rung with no vendor behind it. 
 - **`allow` — yes**, once the live rungs are exhausted
 - **A credentialed target — never.** It is not in a public archive, and
   looking would disclose the URL for nothing.
+- **An address with a credential in its query — never.** The lookup sends the
+  address to the archive, so the same rule as Jina applies.
 
 It is last by construction. An archived capture is older than the live page by
 definition, so preferring it would serve stale data silently; it runs when the
