@@ -229,12 +229,16 @@ function trimLineEnds(text: string): string {
   return lines.join('\n');
 }
 
-export function sanitizeCrawledText(input: string, maxChars = DEFAULT_MAX_TEXT_CHARS): SanitizedCrawlText {
+export function sanitizeCrawledText(
+  input: string,
+  maxChars = DEFAULT_MAX_TEXT_CHARS,
+  options: { keepLines?: boolean } = {},
+): SanitizedCrawlText {
   const originalLength = input.length;
   const signals = detectPromptInjectionSignals(input);
-  let sanitized = input
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
-    .replace(/\r/g, '\n');
+  let sanitized = input.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ');
+  // keepLines: a served data file keeps its CRLF line ends, and its trailing spaces, which ICS folding depends on.
+  if (!options.keepLines) sanitized = sanitized.replace(/\r/g, '\n');
   // A payload found only in the normalized text is redacted in normalized text, so hidden or fullwidth
   // characters cannot carry it back out unredacted. An ordinary page keeps its text as served.
   if (signals.length > 0) sanitized = sanitized.replace(INVISIBLE, '').normalize('NFKC');
@@ -276,7 +280,7 @@ export function sanitizeCrawledText(input: string, maxChars = DEFAULT_MAX_TEXT_C
     }
   }
 
-  sanitized = trimLineEnds(sanitized).replace(/\n{3,}/g, '\n\n').trim();
+  if (!options.keepLines) sanitized = trimLineEnds(sanitized).replace(/\n{3,}/g, '\n\n').trim();
 
   const truncated = sanitized.length > maxChars;
   if (truncated) {

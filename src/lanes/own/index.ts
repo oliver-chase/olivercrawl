@@ -177,9 +177,19 @@ export async function crawlWithOwnLane(
 
   // CRAWL-FEED-1: a data document (ICS, CSV, JSON, RSS/Atom) is delivered
   // verbatim, and parsing it into events or rows belongs to the caller. It
-  // still passes the injection guard: a feed is untrusted remote text.
+  // still passes the injection guard: a feed is untrusted remote text. Its size cap is the body byte cap the read
+  // already enforces, so a long calendar keeps every event.
   if (contentKind !== 'html') {
-    const dataPage = await buildTextPage({ ...pageMeta, lane: 'own', maxTextChars, text: html, contentKind, bodySource: html, bodyCapped });
+    const dataPage = await buildTextPage({
+      ...pageMeta,
+      lane: 'own',
+      maxTextChars: config.limits.maxBodyBytes,
+      text: html,
+      contentKind,
+      bodySource: html,
+      bodyCapped,
+      asServed: true,
+    });
     if (isQuarantined(dataPage)) return quarantined(config, url, started, `Prompt-injection signals in ${contentKind} content.`, dataPage);
     if (!dataPage.text.trim()) return fail(`Empty ${contentKind} document`);
     emitUsage(config, { lane: 'own', rung: 'fetch', kind: 'fetch', url, ok: true, latencyMs: Date.now() - started, costUsd: 0 });

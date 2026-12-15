@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createCrawler } from '@/index';
 import { classifyContentType, refineKindByUrl } from '@/core/content-kind';
-import type { CrawlTarget } from '@/core/types';
+import { DEFAULT_MAX_TEXT_CHARS, type CrawlTarget } from '@/core/types';
 import { publicDns } from '../helpers';
 
 // CRAWL-FEED-1: an ICS feed beats scraping the page, so the fetch rung must read one.
@@ -22,6 +22,19 @@ const ICS = [
 function serve(body: string, contentType: string) {
   globalThis.fetch = (async () =>
     new Response(body, { status: 200, headers: { 'content-type': contentType } })) as typeof fetch;
+}
+
+/** Serves one body and crawls it through the own lane. */
+async function crawlFile(path: string, body: string, contentType: string) {
+  serve(body, contentType);
+  const crawler = createCrawler({ userAgent: 'T/1', dnsLookup: publicDns });
+  return crawler.crawl(target, `https://venue.example.com/${path}`);
+}
+
+async function crawlFirstPage(path: string, body: string, contentType: string) {
+  const result = await crawlFile(path, body, contentType);
+  if (!result.ok || result.notModified) throw new Error('expected pages');
+  return result.pages[0]!;
 }
 
 describe('classifyContentType', () => {
@@ -66,13 +79,7 @@ describe('refineKindByUrl only refines, never promotes a refusal', () => {
 
 describe('a real ICS feed can now be crawled', () => {
   test('the calendar body reaches the caller verbatim', async () => {
-    serve(ICS, 'text/calendar; charset=utf-8');
-    const crawler = createCrawler({ userAgent: 'T/1', dnsLookup: publicDns });
-    const result = await crawler.crawl(target, 'https://venue.example.com/events.ics');
-
-    expect(result.ok).toBe(true);
-    if (!result.ok || result.notModified) throw new Error('expected pages');
-    const page = result.pages[0]!;
+    const page = await crawlFirstPage('events.ics', ICS, 'text/calendar; charset=utf-8');
 
     expect(page.contentKind).toBe('calendar');
     expect(page.text).toContain('BEGIN:VCALENDAR');
@@ -85,21 +92,33 @@ describe('a real ICS feed can now be crawled', () => {
     expect(page.textSha256).toMatch(/^[a-f0-9]{64}$/);
   });
 
-  test('a JSON feed is delivered as json', async () => {
-    serve('{"events":[{"name":"Concert at the riverside stage on Friday"}]}', 'application/json');
-    const crawler = createCrawler({ userAgent: 'T/1', dnsLookup: publicDns });
-    const result = await crawler.crawl(target, 'https://venue.example.com/feed.json');
+  test('a long calendar keeps every event and its folded lines', async () => {
+    // 200 events, each with a folded SUMMARY whose first line ends in a space (RFC 5545 folding, CRLF line ends).
+    const events = Array.from({ length: 200 }, (_, index) => [
+      'BEGIN:VEVENT',
+      `SUMMARY:Band ${index} plays the riverside stage `,
+      ' on a long evening of music',
+      'END:VEVENT',
+    ]).flat();
+    const calendar = ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events, 'END:VCALENDAR'].join('\r\n');
+    expect(calendar.length).toBeGreaterThan(DEFAULT_MAX_TEXT_CHARS);
+    const page = await crawlFirstPage('events.ics', calendar, 'text/calendar; charset=utf-8');
+    expect(page.truncated).toBe(false);
+    expect(page.text.endsWith('END:VCALENDAR')).toBe(true);
+    expect(page.text).toContain('\r\n');
+    const unfolded = page.text.replace(/\r\n[ \t]/g, '');
+    expect(unfolded.match(/SUMMARY:Band \d+ plays the riverside stage on a long evening of music/g)).toHaveLength(200);
+  });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok || result.notModified) throw new Error('expected pages');
-    expect(result.pages[0]!.contentKind).toBe('json');
-    expect(result.pages[0]!.text).toContain('Concert');
+  test('a JSON feed is delivered as json', async () => {
+    const body = '{"events":[{"name":"Concert at the riverside stage on Friday"}]}';
+    const page = await crawlFirstPage('feed.json', body, 'application/json');
+    expect(page.contentKind).toBe('json');
+    expect(page.text).toContain('Concert');
   });
 
   test('an image is still refused', async () => {
-    serve('PNG binary', 'image/png');
-    const crawler = createCrawler({ userAgent: 'T/1', dnsLookup: publicDns });
-    const result = await crawler.crawl(target, 'https://venue.example.com/flyer.png');
+    const result = await crawlFile('flyer.png', 'PNG binary', 'image/png');
 
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected refusal');

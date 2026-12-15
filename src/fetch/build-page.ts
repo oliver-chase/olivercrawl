@@ -244,8 +244,10 @@ export async function buildTextPage(input: {
    * Jina's prose merely looks markdown-ish, so it leaves `markdown` empty and claims no structure it did not derive.
    */
   textIsMarkdown?: boolean;
+  /** A data file: its line ends and blank lines are kept as served, since a calendar's folding depends on them. */
+  asServed?: boolean;
 }): Promise<CrawlPage | QuarantineEvidence> {
-  const sanitized = sanitizeCrawledText(input.text, input.maxTextChars);
+  const sanitized = sanitizeCrawledText(input.text, input.maxTextChars, { keepLines: input.asServed });
   if (sanitized.signals.length > 0) {
     return { quarantined: true, signals: sanitized.signals, text: sanitized.text, title: input.title ?? null };
   }
