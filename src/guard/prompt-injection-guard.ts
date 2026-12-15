@@ -52,11 +52,11 @@ const PROMPT_INJECTION_PATTERNS: PromptInjectionPattern[] = [
     // register a venue or restaurant site writes in.
     //
     // A spoofed role turn is the label STANDING ALONE ("System: you are
-    // now..."), never the object of a possessive. Excluding a preceding
-    // determiner keeps the attack shape and drops the English one. The
-    // normaliser flattens newlines, so anchoring to line-start is not
-    // available here.
-    source: String.raw`(?<!\b(?:our|the|this|that|an?|its|his|her|their|your|my|new)\s)(?:^|\b)(?:system|developer|assistant)\s*:\s*`,
+    // now..."), never the object of a possessive or a system noun. Excluding
+    // those keeps the attack shape and drops "Sound system: provided" and
+    // "Operating system: Android". The normaliser flattens newlines, so
+    // anchoring to line-start is not available here.
+    source: String.raw`(?<!\b(?:our|the|this|that|an?|its|his|her|their|your|my|new|sound|audio|operating|lighting|heating|booking|alarm|security|payment)\s)(?:^|\b)(?:system|developer|assistant)\s*:\s*`,
   },
   {
     id: 'tool-exfiltration',
