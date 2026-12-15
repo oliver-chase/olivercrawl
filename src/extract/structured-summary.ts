@@ -41,6 +41,18 @@ const BOILERPLATE_TYPES = new Set(
   ].map((t) => t.toLowerCase()),
 );
 
+/** One schema.org Event, each field present only when the page publishes it. */
+export type StructuredEvent = {
+  name?: string;
+  /** `startDate` exactly as published, usually ISO 8601. */
+  start?: string;
+  /** The venue's name, or the `location` string when it is not a Place. */
+  venue?: string;
+  /** The offer's `price`, or `lowPrice` for a range, as published. */
+  price?: string;
+  currency?: string;
+};
+
 export type StructuredSummary = {
   /** Every distinct `@type` found anywhere in the page's JSON-LD. */
   types: string[];
@@ -59,6 +71,8 @@ export type StructuredSummary = {
    * and exact — and fall back to a model only for what it did not answer.
    */
   hasContentData: boolean;
+  /** Every Event node (MusicEvent and other subtypes included), in document order. */
+  events: StructuredEvent[];
 };
 
 /** Pull every `@type` off a node, tolerating the string / array / absent forms. */
@@ -67,6 +81,26 @@ function typesOf(node: Record<string, unknown>): string[] {
   if (typeof raw === 'string') return [raw];
   if (Array.isArray(raw)) return raw.filter((t): t is string => typeof t === 'string');
   return [];
+}
+
+const asText = (v: unknown): string | undefined =>
+  typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : undefined;
+
+const first = (v: unknown): unknown => (Array.isArray(v) ? v[0] : v);
+
+function eventOf(node: Record<string, unknown>): StructuredEvent {
+  const place = first(node.location);
+  const offer = first(node.offers);
+  const o = offer && typeof offer === 'object' ? (offer as Record<string, unknown>) : {};
+  const event: StructuredEvent = {
+    name: asText(node.name),
+    start: asText(node.startDate),
+    venue: asText(place && typeof place === 'object' ? (place as Record<string, unknown>).name : place),
+    price: asText(o.price) ?? asText(o.lowPrice),
+    currency: asText(o.priceCurrency),
+  };
+  for (const key of Object.keys(event) as Array<keyof StructuredEvent>) if (event[key] === undefined) delete event[key];
+  return event;
 }
 
 /**
@@ -115,15 +149,19 @@ export function summarizeStructuredData(jsonLd: unknown[]): StructuredSummary {
 
   const seen = new Set<string>();
   const contentSeen = new Set<string>();
+  const events: StructuredEvent[] = [];
 
   for (const node of nodes) {
+    let isEvent = false;
     for (const type of typesOf(node)) {
       // '@type' is sometimes a full IRI (http://schema.org/Event).
       const name = type.split(/[/#]/).pop() || type;
       if (!name) continue;
+      if (name.endsWith('Event')) isEvent = true;
       seen.add(name);
       if (!BOILERPLATE_TYPES.has(name.toLowerCase())) contentSeen.add(name);
     }
+    if (isEvent) events.push(eventOf(node));
   }
 
   const contentTypes = [...contentSeen].sort();
@@ -132,5 +170,6 @@ export function summarizeStructuredData(jsonLd: unknown[]): StructuredSummary {
     contentTypes,
     nodeCount: nodes.length,
     hasContentData: contentTypes.length > 0,
+    events,
   };
 }

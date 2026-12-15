@@ -79,7 +79,7 @@ A crawl returns structured page objects:
 - `markdown` is the main content with its structure preserved. Give models this field
 - `text` is every visible word, including navigation and cookie banners
 - `contentKind` is `html`, `calendar`, `csv`, `json`, `feed`, `text` or `pdf`
-- `jsonLd` and `structuredData` hold the structured data the page publishes
+- `jsonLd` and `structuredData` hold the structured data the page publishes, and `structuredData.events` lists each schema.org event with its name, start, venue and price when published
 - `links` holds same-site links for pagination and detail pages
 - `contentSimhash` is a fingerprint of the text, and `crawlSite` uses it to report the same content under two URLs in `run.duplicates`
 - `httpEtag` is the validator to send on the next run

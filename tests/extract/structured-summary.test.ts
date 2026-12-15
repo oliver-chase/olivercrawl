@@ -29,7 +29,7 @@ describe('site furniture is not mistaken for content', () => {
 
   test('an empty page reports no content', () => {
     const summary = summarizeStructuredData([]);
-    expect(summary).toEqual({ types: [], contentTypes: [], nodeCount: 0, hasContentData: false });
+    expect(summary).toEqual({ types: [], contentTypes: [], nodeCount: 0, hasContentData: false, events: [] });
   });
 });
 
@@ -62,6 +62,33 @@ describe('real-world JSON-LD shapes are all handled', () => {
   test('a top-level array of nodes', () => {
     const summary = summarizeStructuredData([[{ '@type': 'Event' }, { '@type': 'WebSite' }]]);
     expect(summary.hasContentData).toBe(true);
+  });
+});
+
+describe('events come back as typed fields', () => {
+  test('events inside a graph list name, start, venue and price', () => {
+    const { events } = summarizeStructuredData([
+      {
+        '@context': 'https://schema.org',
+        '@graph': [
+          { '@type': 'WebPage' },
+          {
+            '@type': 'MusicEvent',
+            name: 'Test Band A',
+            startDate: '2026-07-11T20:00',
+            location: { '@type': 'Place', name: 'Riverside Venue' },
+            offers: [{ '@type': 'Offer', price: 25, priceCurrency: 'USD' }],
+          },
+          { '@type': 'Event', name: 'Open Mic', location: 'The Barn', offers: { lowPrice: '5' } },
+          { '@type': 'Event' },
+        ],
+      },
+    ]);
+    expect(events).toEqual([
+      { name: 'Test Band A', start: '2026-07-11T20:00', venue: 'Riverside Venue', price: '25', currency: 'USD' },
+      { name: 'Open Mic', venue: 'The Barn', price: '5' },
+      {},
+    ]);
   });
 });
 
