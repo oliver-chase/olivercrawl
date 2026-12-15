@@ -21,6 +21,7 @@ import { isQuarantined, buildTextPage } from '../../fetch/build-page.js';
 import { buildRungPage, quarantined } from './rung-page.js';
 import { dropBody, parseRetryAfter, readBodyCapped, readBytesCapped, fetchFollowingSafeRedirects } from '../../fetch/http-mechanics.js';
 import { assertHostResolvesToPublicAddress, DnsLookupError } from '../../fetch/host-policy.js';
+import { pooledFetchFor } from '../../fetch/connection-pool.js';
 import { emitUsage } from '../../core/usage.js';
 import { throttleHost, recordHostLatency } from '../../core/host-throttle.js';
 import type { ResolvedConfig } from '../../core/config.js';
@@ -89,6 +90,21 @@ export async function crawlWithOwnLane(
 
   // 2-4. Direct fetch, conditional when the caller has validators from a
   // previous crawl of this URL.
+  // ROBOTS-HOP-1: every hop of the redirect walk is a target in its own right, so the policy gate runs before each
+  // request. A redirect into a disallowed path is never requested, and a refusal is a policy result: it does not
+  // reach the ladder, where another rung would fetch the same path.
+  let hopRefused = false;
+  const pooled = pooledFetchFor(config.dnsLookup);
+  const robotsGatedFetch: typeof fetch = async (input, init) => {
+    try {
+      await approveCrawlPolicy(target, String(input), config);
+    } catch (error) {
+      hopRefused = true;
+      throw error;
+    }
+    return pooled(input, init);
+  };
+
   let response: Response;
   const fetchStartedAt = Date.now();
   try {
@@ -98,10 +114,13 @@ export async function crawlWithOwnLane(
       timeoutMs,
       { etag: options.etag, lastModified: options.lastModified },
       targetHeaders(target),
+      undefined,
+      robotsGatedFetch,
     );
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     emitUsage(config, { lane: 'own', rung: 'fetch', kind: 'fetch', url, ok: false, latencyMs: Date.now() - started, error: detail });
+    if (hopRefused) return { ok: false, reason: 'blocked', detail, lane: 'own' };
     // Direct fetch failed — exhaust every remaining FREE rung before giving
     // up (and long before anything paid is considered).
     return ladder(detail);
