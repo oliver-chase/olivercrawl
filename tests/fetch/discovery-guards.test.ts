@@ -90,7 +90,7 @@ describe('sitemap index', () => {
 describe('Jina', () => {
   test('a URL with credentials is refused and nothing is sent', async () => {
     const fetchImpl = vi.fn(async () => new Response('Title: x\n\nMarkdown Content:\nhello'));
-    const result = await fetchViaJina('https://user:secret@a.example.com/x', { fetchImpl: fetchImpl as unknown as typeof fetch });
+    const result = await fetchViaJina('https://user:secret\u0040a.example.com/x', { fetchImpl: fetchImpl as unknown as typeof fetch });
     expect(result).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
   });

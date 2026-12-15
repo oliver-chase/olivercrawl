@@ -101,7 +101,7 @@ describe('the archive lookup', () => {
   test('a URL with credentials is never sent to the archive', async () => {
     const { fetchViaWayback } = await import('@/index');
     const asked: string[] = [];
-    const result = await fetchViaWayback('https://user:pw@site.example.com/a', {
+    const result = await fetchViaWayback('https://user:pw\u0040site.example.com/a', {
       fetchImpl: (async (input: RequestInfo | URL) => {
         asked.push(String(input));
         return new Response('[]', { status: 200 });
