@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
@@ -37,5 +38,15 @@ describe('the import check', () => {
     ["alias", "import x from '@/core/types';"],
   ])('fails %s', (_label, source) => {
     expect(run(source).ok).toBe(false);
+  });
+});
+
+// Loads the built package by its own name, so the exports map picks the require and import entries.
+describe('the package loads from CommonJS', () => {
+  test('require and import give the same exports', async () => {
+    const required = createRequire(import.meta.url)('@oliver/crawl-core') as Record<string, unknown>;
+    const imported = await import('@oliver/crawl-core');
+    expect(Object.keys(required).sort()).toEqual(Object.keys(imported).sort());
+    expect(typeof required.createCrawler).toBe('function');
   });
 });

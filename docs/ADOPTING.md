@@ -10,7 +10,7 @@ npm install github:oliver-chase/olivercrawl#<tag>
 
 Pin a tag and leave off the `^`. Find the newest with `git ls-remote --tags --sort=-v:refname https://github.com/oliver-chase/olivercrawl.git | head -1`. A floating dependency lets a change here alter your crawl behavior without you doing anything.
 
-The package is ESM-only and needs Node 20 or newer. A CommonJS repo imports it from an ESM entry point or with dynamic `import()`. The build runs on install through `prepare`, so a CI that uses `--ignore-scripts` ends up with no `dist/` to import.
+The package needs Node 20 or newer. A CommonJS repo can `require` it directly, and an ESM repo can `import` it, with the same exports and types either way. The build runs on install through `prepare`, so a CI that uses `--ignore-scripts` ends up with no `dist/` to import.
 
 ## The adapter
 
