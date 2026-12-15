@@ -84,6 +84,7 @@ Given one URL, the lane fetches **one page**. Three switches widen that, and the
 | `followLinks` | Every page reachable by same-site links, breadth-first | `maxDepth` (default 2), `maxPages` |
 | `useSitemap` | Whatever `/sitemap.xml` lists | `maxPages` |
 | `followPagination` | "Next page" links only | `maxPages` |
+| `wholeListing` | Next pages plus links in each page's main content, one hop | `maxPages` (default 200) |
 
 Breadth-first is deliberate: the pages a site links from its homepage are the ones it considers important, so a run that hits `maxPages` keeps the useful pages across the site. Pagination stays at the *same* depth as the page it came from — page 2 of a listing is not further from the seed than page 1.
 

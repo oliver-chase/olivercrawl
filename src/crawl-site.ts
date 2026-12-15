@@ -42,6 +42,7 @@ import type { CrawlProgress, HostStats, MultiSiteOptions, MultiSiteResult, SiteC
 export type { CrawlProgress, HostStats, MultiSiteOptions, MultiSiteResult, SiteCrawlFailure, SiteCrawlOptions, SiteCrawlResult };
 
 const DEFAULT_MAX_RETRIES = 1;
+const WHOLE_LISTING_MAX_PAGES = 200;
 
 /**
  * Crawl a whole site: seeds, discovery, budgets, dedup and resume.
@@ -73,6 +74,10 @@ export async function crawlSite(
   const session = createStoreSession({ store, storeKey, persistEnabled: Boolean(options.store), storeIntervalMs: options.storeIntervalMs ?? 1000, loaded, validators, lastmod });
   const schedule = session.schedule;
   const resumedFromStore = !options.resumeFrom && Boolean(loaded?.progress);
+  // A whole listing: its next pages and the pages its main content links to, one hop, with room for a long calendar.
+  if (options.wholeListing) {
+    options = { ...options, followPagination: true, maxDepth: options.maxDepth ?? 1, maxPages: options.maxPages ?? WHOLE_LISTING_MAX_PAGES };
+  }
   options = {
     ...options,
     resumeFrom: options.resumeFrom ?? loaded?.progress ?? undefined,

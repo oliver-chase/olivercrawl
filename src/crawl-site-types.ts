@@ -27,6 +27,12 @@ export type SiteCrawlOptions = CrawlOptions & {
    * branch.
    */
   followLinks?: boolean;
+  /**
+   * Read a whole listing: follow its next-page links and the pages its main content links to, one hop deep.
+   * Menu, header and footer links are left out. Turns on `followPagination`, sets `maxDepth` to 1 and
+   * `maxPages` to 200 unless given. Links inside sub-pages are not followed: use `followLinks` for a whole site.
+   */
+  wholeListing?: boolean;
   /** How many link-hops from a seed to travel when followLinks is on.
    *  Default 2 — the homepage, its sections, and their pages. */
   maxDepth?: number;

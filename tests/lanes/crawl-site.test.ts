@@ -294,6 +294,31 @@ describe('crawlSite — pagination', () => {
     ]);
   });
 
+  test('a whole listing returns every page and sub-page, and no menu page', async () => {
+    const menu = '<nav><a href="/about">About</a><a href="/menu">Menu</a></nav>';
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      requested.push(url.pathname);
+      const n = Number(/^\/calendar\/page\/(\d)$/.exec(url.pathname)?.[1] ?? (url.pathname === '/calendar' ? 1 : 0));
+      if (n === 0) {
+        return new Response(`<html><head><title>T</title></head><body>${menu}<main>Sub-page ${url.pathname}. <a href="/event/deep">Deeper</a></main></body></html>`, { headers: { 'content-type': 'text/html' } });
+      }
+      const events = [1, 2, 3, 4, 5].map((e) => `<li><a href="/event/${n}-${e}">Event ${n}-${e}</a></li>`).join('');
+      const next = n < 8 ? `<a href="/calendar/page/${n + 1}">Next</a>` : '';
+      return new Response(`<html><head><title>T</title></head><body>${menu}<main>Listing ${n}.<ul>${events}</ul>${next}</main></body></html>`, { headers: { 'content-type': 'text/html' } });
+    }) as typeof fetch;
+
+    const result = await crawlSite(crawler(), target, { seeds: ['https://venue.example.com/calendar'], wholeListing: true });
+
+    expect(result.pages).toHaveLength(48);
+    expect(result.truncated).toBe(false);
+    expect(requested.filter((p) => p.startsWith('/event/') && p !== '/event/deep')).toHaveLength(40);
+    expect(requested).not.toContain('/about');
+    expect(requested).not.toContain('/menu');
+    expect(requested).not.toContain('/event/deep');
+  });
+
   test('pagination is off by default', async () => {
     globalThis.fetch = (async () => page('Only page. <a href="/events/page/2">Next</a>')) as typeof fetch;
 

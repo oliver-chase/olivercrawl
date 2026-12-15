@@ -136,6 +136,10 @@ export function createPageProcessor(ctx: PageStepContext) {
         if (options.followLinks && first) {
           for (const link of first.links) enqueue(link.url, depth + 1);
         }
+        // A listing's own links are the ones in its main region, which leaves the menu out.
+        if (options.wholeListing && first) {
+          for (const link of first.links) if (first.markdown.includes(link.url)) enqueue(link.url, depth + 1);
+        }
         break;
       }
 
