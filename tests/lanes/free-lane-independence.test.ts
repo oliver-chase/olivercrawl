@@ -91,6 +91,22 @@ describe('lane 1 works with zero configuration', () => {
   });
 });
 
+describe('the reader rung can be turned off', () => {
+  test('jinaRung false: a failed direct fetch sends nothing to the reader and says the rung was off', async () => {
+    const readerHits: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input).includes('r.jina.ai')) readerHits.push(String(input));
+      return new Response('Unavailable', { status: 503 });
+    }) as typeof fetch;
+    const crawler = createCrawler({ userAgent: 'MyBot/1.0', dnsLookup: publicDns, jinaRung: false });
+
+    const failed = await crawler.crawl(target, 'https://venue.example.com/x');
+
+    expect(readerHits).toEqual([]);
+    expect(failed).toMatchObject({ ok: false, detail: expect.stringContaining('Jina rung off') });
+  });
+});
+
 describe('the paid lane cannot be reached by accident', () => {
   test('a vendor key present but not requested is never used', async () => {
     const vendorHits = watchForVendorCalls();

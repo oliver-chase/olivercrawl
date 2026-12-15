@@ -301,6 +301,15 @@ async function jinaFallback(
   started: number,
   priorDetail: string,
 ): Promise<CrawlResult> {
+  // The caller turned the reader rung off, so the address is not sent to the reader service.
+  if (config.jinaRung === false) {
+    return {
+      ok: false,
+      reason: 'unreachable',
+      detail: `${priorDetail} (Jina rung off: the caller turned it off, so the URL was not sent to the reader service.)`,
+      lane: 'own',
+    };
+  }
   // #158: the reader is a third party that fetches the address itself, so a token in its query is never sent to it.
   if (queryCarriesCredential(url)) {
     return {

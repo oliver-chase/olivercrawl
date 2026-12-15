@@ -89,6 +89,7 @@ Everything the package exports, grouped by what you would reach for it to do.
 | `localRender` | Free local Chromium rung |
 | `browserActions` | Click/scroll/wait before capture, on the local render rung |
 | `jinaEndpoint` | Point the reader rung at your own Apache-2.0 deployment in place of the public one |
+| `jinaRung` | `false` turns the reader rung off, for a caller with its own reader fallback (default on) |
 | `renderWhenTextBelow` | Escalate to render when a page parsed but is implausibly short — a JS page shipping only nav and footer otherwise reads as a success |
 | `useArchiveFallback` · `archiveMaxAgeDays` | Internet Archive rung — off by default, `allow` posture only |
 | `rungMemory` | Remember which rung works per host (default on) |

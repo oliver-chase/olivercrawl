@@ -138,6 +138,12 @@ export type CrawlConfig = {
    */
   jinaEndpoint?: string;
   /**
+   * Set false to turn the reader rung off. A caller with its own reader fallback
+   * sets it so a page is not fetched from the reader service twice. The failure
+   * detail says the rung was off. Default true.
+   */
+  jinaRung?: boolean;
+  /**
    * THIN-PAGE-1: escalate to the render rungs when a fetched page yields
    * fewer than this many characters, even though it yielded SOME.
    *
