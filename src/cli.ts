@@ -1,36 +1,88 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { configFromEnv, createCrawler, crawlSite, mapSite } from './index.js';
+import { configFromEnv, createCrawler, crawlSite, isLocalRenderAvailable, mapSite, type UsageEvent } from './index.js';
+import { screenshotViaLocalChromium, type BrowserAction } from './fetch/local-render.js';
+import { assertTargetEligible } from './fetch/host-policy.js';
+import { selectFields, type FieldSelector } from './extract/selected-fields.js';
+
+const LOCAL_BROWSER_HINT = 'install one with: npm install playwright && npx playwright install chromium';
 
 const USAGE = `Usage: olivercrawl <command> [options]
 
-  scrape <url>             print one page as Markdown
+  scrape <url> [--action STEP] [--field NAME=SELECTOR]  print one page as Markdown. STEP is click:SELECTOR or fill:SELECTOR=VALUE, run in order in local Chromium (repeat for more). With --field, print the text of each named selector as JSON instead (repeat for more)
   crawl <url> [--max-pages N]   print the pages of a site as Markdown
   map <url> [--max-urls N]      list the URLs of a site
-  search <query>           search the web (set OLIVERCRAWL_SEARXNG_URL, or a Serper or Tavily key)`;
+  search <query>           search the web (set OLIVERCRAWL_SEARXNG_URL, or a Serper or Tavily key)
+  screenshot <url> <file>  save a full-page PNG (needs local Chromium: npm install playwright && npx playwright install chromium)`;
 
 type Io = { out: (text: string) => void; err: (text: string) => void; env?: Record<string, string | undefined> };
+
+/** One --action value: `click:SELECTOR`, or `fill:SELECTOR=VALUE` where the value follows the last `=`. */
+function parseStep(text: string): BrowserAction | null {
+  const click = /^click:(.+)$/.exec(text);
+  if (click) return { type: 'click', selector: click[1]! };
+  const fill = /^fill:(.+)=([^=]*)$/.exec(text);
+  return fill ? { type: 'fill', selector: fill[1]!, value: fill[2]! } : null;
+}
+
+/** One --field value: `NAME=SELECTOR`, split at the first `=` so the selector may carry one. */
+function parseField(text: string): FieldSelector | null {
+  const field = /^([^=]+)=(.+)$/.exec(text);
+  return field ? { name: field[1]!, selector: field[2]! } : null;
+}
 
 /** Run one command and return the exit status: 0 for a result, 1 for a failure, 2 for a bad command line. */
 export async function main(argv: string[], io: Io): Promise<number> {
   let parsed;
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, options: { 'max-pages': { type: 'string' }, 'max-urls': { type: 'string' } } });
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        'max-pages': { type: 'string' },
+        'max-urls': { type: 'string' },
+        action: { type: 'string', multiple: true },
+        field: { type: 'string', multiple: true },
+      },
+    });
   } catch (error) {
     io.err(`${error instanceof Error ? error.message : String(error)}\n${USAGE}`);
     return 2;
   }
   const [command, ...rest] = parsed.positionals;
-  const arg = rest.join(' ');
-  if (!arg || !['scrape', 'crawl', 'map', 'search'].includes(command ?? '')) {
+  const isShot = command === 'screenshot';
+  const arg = isShot ? (rest[0] ?? '') : rest.join(' ');
+  if (!arg || !['scrape', 'crawl', 'map', 'search', 'screenshot'].includes(command ?? '') || (isShot && rest.length !== 2)) {
     io.err(USAGE);
     return 2;
   }
+  // Order matters (fill, then click), so the steps are read in the order the flags were given.
+  const steps = (parsed.values.action ?? []).map(parseStep);
+  if (steps.includes(null) || (steps.length > 0 && command !== 'scrape')) {
+    io.err(`--action takes click:SELECTOR or fill:SELECTOR=VALUE, and only scrape reads it\n${USAGE}`);
+    return 2;
+  }
+  const actions = steps as BrowserAction[];
+  // Each NAME is one key of the JSON, so a repeated name would overwrite the first and is refused.
+  const fields = (parsed.values.field ?? []).map(parseField);
+  const names = fields.map((field) => field?.name);
+  if (fields.includes(null) || new Set(names).size !== names.length || (fields.length > 0 && command !== 'scrape')) {
+    io.err(`--field takes NAME=SELECTOR with each NAME once, and only scrape reads it\n${USAGE}`);
+    return 2;
+  }
+  const selectors = fields as FieldSelector[];
 
-  // autoRobots reads the site's own robots.txt, so the user sets nothing.
-  const crawler = createCrawler(configFromEnv(io.env, { autoRobots: true }));
+  // autoRobots reads the site's own robots.txt, so the user sets nothing. Steps need the local browser, so they turn that rung on,
+  // and a refused step arrives as a local-render usage event.
+  const refusals: string[] = [];
+  const onUsage = (event: UsageEvent) => {
+    if (event.rung === 'local-render' && !event.ok && event.error) refusals.push(event.error);
+  };
+  const crawler = createCrawler(
+    configFromEnv(io.env, { autoRobots: true, ...(actions.length > 0 ? { localRender: true, browserActions: actions, onUsage } : {}) }),
+  );
   const fail = (reason: string, detail: string) => (io.err(`${reason}: ${detail}`), 1);
 
   if (command === 'search') {
@@ -47,10 +99,45 @@ export async function main(argv: string[], io: Io): Promise<number> {
     return fail('invalid_url', arg);
   }
 
+  if (command === 'screenshot') {
+    // The same policy gate a crawl runs (robots posture, eligibility), then a render through the guarded local browser.
+    try {
+      assertTargetEligible(await crawler.resolveTarget(target));
+    } catch (error) {
+      return fail('blocked', error instanceof Error ? error.message : String(error));
+    }
+    if (!(await isLocalRenderAvailable())) return fail('no_local_browser', LOCAL_BROWSER_HINT);
+    let blocked: string | null = null;
+    const png = await screenshotViaLocalChromium(arg, undefined, (reason) => (blocked = reason));
+    if (!png) return blocked ? fail('blocked', blocked) : fail('render_failed', `the local browser did not load ${arg}`);
+    try {
+      writeFileSync(rest[1]!, png);
+    } catch (error) {
+      return fail('write_failed', error instanceof Error ? error.message : String(error));
+    }
+    io.out(`saved ${rest[1]}`);
+    return 0;
+  }
+
   if (command === 'scrape') {
-    const result = await crawler.crawl(target, arg);
+    // Steps run only in the local browser, and a crawl would skip them silently without it.
+    if (actions.length > 0 && !(await isLocalRenderAvailable())) return fail('no_local_browser', LOCAL_BROWSER_HINT);
+    // Fields are read from the page's HTML, which a crawl returns only when asked.
+    const result = await crawler.crawl(target, arg, { includeHtml: selectors.length > 0 });
+    for (const refusal of refusals) io.err(`local-render: ${refusal}`);
     if (!result.ok) return fail(result.reason, result.detail);
-    io.out(result.pages[0]?.markdown ?? '');
+    const page = result.pages[0];
+    if (selectors.length === 0) {
+      io.out(page?.markdown ?? '');
+      return 0;
+    }
+    // A text-only rung returns no HTML, and every field would then read as not found, so the command refuses instead.
+    if (page?.html === undefined) return fail('no_html', `the page came without its HTML, so no field can be read from ${arg}`);
+    try {
+      io.out(JSON.stringify(selectFields(page.html, selectors), null, 2));
+    } catch (error) {
+      return fail('invalid_selector', error instanceof Error ? error.message : String(error));
+    }
     return 0;
   }
 

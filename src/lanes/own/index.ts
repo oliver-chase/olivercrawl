@@ -13,6 +13,7 @@
 // docs/LANES.md is the rung table and the reasoning behind the order. Keep it
 // there: `freeFallbackLadder` below is the single definition of the
 // order, and a second copy in this header would drift from it.
+import * as cheerio from 'cheerio';
 import { classifyContentType, refineKindByUrl } from '../../core/content-kind.js';
 import { extractPdfText } from '../../fetch/pdf-extract.js';
 import { forgetWinningRung, shouldSkipDirectFetch } from '../../core/rung-memory.js';
@@ -82,6 +83,26 @@ function warnUnreadKeys(kind: 'option' | 'target', given: object, known: Record<
   }
 }
 
+/** A control named for a date, month, year or calendar. Matched on name, id and aria-label only. */
+const DATE_CONTROL_NAME = /date|month|year|week|calendar/i;
+
+/**
+ * DATE-FILTER-1: the first control on the page that picks a date range, as its kind and never its values. A calendar
+ * behind one is built only after the choice, so the crawl would read it as empty or partial.
+ */
+function dateFilterControl(html: string): string | undefined {
+  const $ = cheerio.load(html);
+  const found = $('input[type=date], input[type=month], input[type=week], select').toArray().find((el) => {
+    const $el = $(el);
+    const type = ($el.attr('type') ?? '').toLowerCase();
+    if (type === 'date' || type === 'month' || type === 'week') return true;
+    return DATE_CONTROL_NAME.test(`${$el.attr('name') ?? ''} ${$el.attr('id') ?? ''} ${$el.attr('aria-label') ?? ''}`);
+  });
+  if (!found) return undefined;
+  const type = ($(found).attr('type') ?? '').toLowerCase();
+  return type ? `input[type=${type}]` : 'select';
+}
+
 /** Crawl a single URL with the own lane. */
 export async function crawlWithOwnLane(
   target: CrawlTarget,
@@ -140,6 +161,11 @@ export async function crawlWithOwnLane(
   let spentLadder: CrawlResult | null = null;
   const ladder = (priorDetail: string, flags?: LadderFlags): Promise<CrawlResult> =>
     spentLadder ? Promise.resolve(spentLadder) : freeFallbackLadder(url, config, options, started, priorDetail, target, flags);
+  // PARITY-ACTIONS-1: actions run only in the local render, and a page with text never reaches it, so a caller who
+  // sets them renders first.
+  if (config.localRender === true && (config.browserActions?.length ?? 0) > 0) {
+    return ladder('Browser actions are set: rendering first.');
+  }
   if (config.rungMemory !== false && shouldSkipDirectFetch(config.rungMemoryStore, requestUrl.hostname)) {
     const viaMemory = await ladder('Direct fetch skipped: this host is known to serve it only via a later rung.');
     if (viaMemory.ok) return viaMemory;
@@ -289,7 +315,15 @@ export async function crawlWithOwnLane(
   if (!page.text.trim()) {
     // Served HTML had no readable text — a JS shell. BODY-RECEIVED-1: the origin did answer, which only
     // this point knows, so the ladder is told.
-    return ladder('No visible text in the served HTML', { bodyReceived: true });
+    const viaLadder = await ladder('No visible text in the served HTML', { bodyReceived: true });
+    // A calendar frame or a poster is content the text rungs cannot read. When no rung finds text, the page is
+    // returned with its frame addresses and images, so the venue keeps a page that holds its content.
+    const carriesFramesOrImages = page.embeddedFrames.length > 0 || page.candidateContentImages.length > 0;
+    if (!viaLadder.ok && carriesFramesOrImages && (viaLadder.reason === 'empty' || viaLadder.reason === 'unreachable')) {
+      emitUsage(config, { lane: 'own', rung: 'fetch', kind: 'fetch', url, ok: true, latencyMs: Date.now() - started, costUsd: 0 });
+      return { ok: true, pages: [page] };
+    }
+    return viaLadder;
   }
 
   // THIN-PAGE-1: the page parsed and has text, but too little of it. A
@@ -314,5 +348,6 @@ export async function crawlWithOwnLane(
   }
 
   emitUsage(config, { lane: 'own', rung: 'fetch', kind: 'fetch', url, ok: true, latencyMs: Date.now() - started, costUsd: 0 });
-  return { ok: true, pages: [page] };
+  const control = dateFilterControl(html);
+  return control ? { ok: true, pages: [page], behindFilter: { control } } : { ok: true, pages: [page] };
 }

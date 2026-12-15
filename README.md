@@ -53,9 +53,16 @@ olivercrawl scrape https://example.com/            # one page as Markdown
 olivercrawl crawl https://example.com/ --max-pages 20
 olivercrawl map https://example.com/ --max-urls 100
 olivercrawl search "riverside concerts"            # needs OLIVERCRAWL_SEARXNG_URL or a paid key
+olivercrawl screenshot https://example.com/ page.png   # full-page PNG, needs local Chromium
+olivercrawl scrape https://example.com/ --action 'fill:input[name=q]=riverside concerts' --action 'click:button[type=submit]'
+olivercrawl scrape https://example.com/ --field 'title=h1' --field 'price=.ticket-price'
 ```
 
-The command reads each site's robots.txt, as `autoRobots` does, and takes its other settings from the same environment variables as `configFromEnv`. A page it cannot read prints its reason to stderr and exits 1, and a bad command line exits 2.
+The command reads each site's robots.txt, as `autoRobots` does, and takes its other settings from the same environment variables as `configFromEnv`. `screenshot` renders the page in local Chromium (`npm install playwright && npx playwright install chromium`) through the same address and redirect checks as `localRender`, and writes the PNG only when it succeeds. A page it cannot read prints its reason to stderr and exits 1, and a bad command line exits 2.
+
+`scrape --action` runs steps in local Chromium before the page is read, in the order the flags are given: `click:SELECTOR` and `fill:SELECTOR=VALUE`. The value follows the last `=`, so a value cannot contain one. A password field is never typed into: the page still prints, and the refusal goes to stderr as `local-render:`. A step needs the local browser, so the command exits 1 without it rather than skipping the step.
+
+`scrape --field NAME=SELECTOR` prints JSON instead of Markdown: each name with the text of the first element its CSS selector matches. Repeat the flag for more fields. A field whose selector matches nothing is `""` and is listed under `notFound`, so an empty value is never a silent answer. A field whose text carries a prompt-injection payload is redacted and listed under `flagged`. A page that comes back without its HTML exits 1, and a malformed selector exits 1 with its error. Fields are named by CSS selector only: a request in plain words needs an AI model, which this command does not use.
 
 ## How a page is fetched
 
@@ -166,7 +173,7 @@ Crawling is polite. Requests go out one at a time per host, `Crawl-delay` and `R
 
 The crawler fetches feeds, calendars, CSV and JSON, and `contentKind` says which arrived. These files come back in `text` exactly as the server sent them, decoded and otherwise unmodified, because the right schema belongs to your application. A site's own data source is often more accurate and stable than the page that displays it.
 
-Images, video and other binaries are refused. PDFs are read when the optional `unpdf` package is installed (`npm install unpdf`), and without it the crawl fails with a message that names the package. When the useful content is inside an image, such as a scanned menu or poster, `page.candidateContentImages` ranks the images worth examining, and reading them takes a vision model that your application runs.
+Images, video and other binaries are refused. PDFs are read when the optional `unpdf` package is installed (`npm install unpdf`), and without it the crawl fails with a message that names the package. When the useful content is inside an image, such as a scanned menu or poster, `page.candidateContentImages` ranks the images worth examining, and reading them takes a vision model that your application runs. A page whose only content is such an image, or a calendar frame, is returned rather than reported empty, and `page.embeddedFrames` lists the frame addresses (`<iframe src>`) on any page.
 
 ## Search
 

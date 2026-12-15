@@ -15,7 +15,7 @@ const ORIGIN = 'https://site.example.com';
  * mocked — so the tests drive `runActions` directly. That is where every
  * bound and the origin check live, so it is the part worth testing.
  */
-function fakePage(opts: { urlSequence?: string[]; failClick?: boolean } = {}) {
+function fakePage(opts: { urlSequence?: string[]; failClick?: boolean; fieldType?: string } = {}) {
   const recorded: Recorded[] = [];
   let urlIndex = 0;
   const urls = opts.urlSequence ?? [`${ORIGIN}/x`];
@@ -26,12 +26,17 @@ function fakePage(opts: { urlSequence?: string[]; failClick?: boolean } = {}) {
       goto: async () => undefined,
       route: async () => undefined,
       content: async () => '<html></html>',
+      screenshot: async () => Buffer.alloc(0),
       mainFrame: () => null,
       url: () => urls[Math.min(urlIndex, urls.length - 1)]!,
       click: async (selector: string) => {
         if (opts.failClick) throw new Error('selector not found');
         recorded.push({ kind: 'click', arg: selector });
         urlIndex++;
+      },
+      $eval: async () => opts.fieldType ?? 'text',
+      fill: async (_selector: string, value: string) => {
+        recorded.push({ kind: 'fill', arg: value });
       },
       waitForTimeout: async (ms: number) => {
         recorded.push({ kind: 'wait', arg: ms });
@@ -79,8 +84,35 @@ describe('a failing step is skipped and never fatal', () => {
   test('a missing "Load more" selector does not stop the run', async () => {
     // The normal end state: the button is gone because everything loaded.
     const fake = fakePage({ failClick: true });
-    await expect(run(fake, [{ type: 'click', selector: '.load-more' }, { type: 'scroll' }])).resolves.toBeUndefined();
+    await expect(run(fake, [{ type: 'click', selector: '.load-more' }, { type: 'scroll' }])).resolves.toEqual([]);
     expect(fake.recorded.some((r) => r.kind === 'scroll')).toBe(true);
+  });
+});
+
+describe('a fill step types, then the page continues', () => {
+  test('a search box is filled, then its button clicked, in the order given', async () => {
+    // Type, click and read: the list appears after the submit, so the steps must run in this order.
+    const fake = fakePage();
+    const refused = await run(fake, [
+      { type: 'fill', selector: 'input[name=q]', value: 'riverside concerts' },
+      { type: 'click', selector: 'button[type=submit]' },
+    ]);
+    expect(refused).toEqual([]);
+    expect(fake.recorded).toEqual([
+      { kind: 'fill', arg: 'riverside concerts' },
+      { kind: 'click', arg: 'button[type=submit]' },
+    ]);
+  });
+
+  test('a password field is never typed into, the step is refused, and the run continues', async () => {
+    const fake = fakePage({ fieldType: 'password' });
+    const refused = await run(fake, [
+      { type: 'fill', selector: 'input[type=password]', value: 'hunter2' },
+      { type: 'click', selector: 'button[type=submit]' },
+    ]);
+    expect(fake.recorded.some((r) => r.kind === 'fill')).toBe(false);
+    expect(refused).toEqual(['refused fill of input[type=password]: a password field is never typed into']);
+    expect(fake.recorded).toEqual([{ kind: 'click', arg: 'button[type=submit]' }]);
   });
 });
 

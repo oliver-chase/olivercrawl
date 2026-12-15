@@ -104,12 +104,14 @@ export type CrawlConfig = {
   cacheTtlMs?: number;
   /**
    * PARITY-ACTIONS-1: steps run against the page before it is captured, on
-   * the local-render rung only. For "Load more" buttons and infinite-scroll
-   * listings, where the first render genuinely lacks the content.
+   * the local-render rung only, which a crawl with steps tries first. For "Load more"
+   * buttons, search boxes and infinite-scroll listings, where the first render genuinely lacks the content.
    *
    * Bounded by the library: at most 10 actions and 20 seconds total, no
    * navigation off the origin, and a failed step is skipped and
    * never fatal (a missing "Load more" usually means everything already loaded).
+   * A fill never types into a password field, and a refused step is reported as a
+   * local-render usage event while the page is still captured.
    *
    * Never derive these from crawled page content. That would let a page you
    * fetched script the browser that fetched it.

@@ -41,6 +41,18 @@ if (result.ok && !result.notModified && result.originMoved) {
 
 This is what a sold or parked domain looks like: the redirect is refused, a fallback follows it from its own IPs, and the new owner's content comes back under your URL. An off-domain redirect is routinely a real migration, so the crawl succeeds, reports the move and leaves the decision with you. An ordinary crawl has no `originMoved`.
 
+### A date filter in front of the listing
+
+`result.behindFilter` is present on a successful direct crawl when the page offers a date, month or year control. Its events may appear only after a choice is made, so an empty or partial calendar there is not a complete one. The page is still returned in full.
+
+```ts
+if (result.ok && !result.notModified && result.behindFilter) {
+  result.behindFilter.control;  // 'select' | 'input[type=date]' | 'input[type=month]' | 'input[type=week]'
+}
+```
+
+This package does not submit forms or pick dates. An ordinary crawl has no `behindFilter`.
+
 ### Both lanes
 
 ```ts
@@ -90,16 +102,18 @@ createCrawler({
   localRender: true,
   browserActions: [
     { type: 'click', selector: '.load-more' },
+    { type: 'fill', selector: 'input[name=q]', value: 'riverside concerts' },
     { type: 'scroll', times: 3 },
     { type: 'wait', ms: 500 },
   ],
 });
 ```
 
-Runs on the local-render rung only. The bounds are library constants, not
+Runs on the local-render rung only, which a crawl with steps tries first. The bounds are library constants, not
 options: at most 10 actions, 20 seconds total, 5 seconds per wait. A step that
 fails is skipped and the run continues, because a missing "Load more" usually means
-everything already loaded. The page's origin is re-checked after every step and
+everything already loaded. A `fill` never types into a password field: that step is refused, the
+page still renders without it, and the refusal reaches `onBlocked`. The page's origin is re-checked after every step and
 the run stops if it navigated away — a click can navigate, and continuing to
 script a page that was never vetted would be a request forgery with a real
 browser behind it.

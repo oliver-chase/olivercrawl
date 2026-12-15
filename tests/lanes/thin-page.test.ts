@@ -79,6 +79,23 @@ describe('the escalation never loses the page it already had', () => {
   });
 });
 
+describe('a listing behind a date control is reported, not read as complete', () => {
+  test('a page whose events appear only after a month is chosen says so', async () => {
+    const MONTH_FILTER = '<html><body><form><label>Month</label><select name="month"><option>May</option></select></form><p>Choose a month.</p></body></html>';
+    stub(MONTH_FILTER, null);
+    const r = await crawler().crawl(target, 'https://site.example.com/events');
+
+    expect(r).toMatchObject({ ok: true, pages: [{ text: expect.stringContaining('Choose a month') }], behindFilter: { control: 'select' } });
+  });
+
+  test('a page with no date control carries no flag', async () => {
+    stub(FULL, null);
+    const r = await crawler().crawl(target, 'https://site.example.com/x');
+
+    expect(r).not.toHaveProperty('behindFilter');
+  });
+});
+
 describe('it is off unless asked for', () => {
   test('no threshold means no escalation', async () => {
     let renderCalled = false;

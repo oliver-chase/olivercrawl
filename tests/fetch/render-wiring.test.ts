@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { isSecurityRefusal } from '@/fetch/local-render';
+import { isSecurityRefusal, screenshotViaLocalChromium } from '@/fetch/local-render';
 import { assertHostResolvesToPublicAddress, assertRedirectUrlAllowedForHost } from '@/fetch/host-policy';
 
 // RENDER-HOP-1 / RENDER-REDIRECT-1 wiring guard.
@@ -108,5 +108,22 @@ describe('security refusals are reported, ordinary unavailability is not', () =>
     // The other half of the decision. Reporting everything would train an
     // operator to ignore the signal, which is the same outcome as not having it.
     expect(isSecurityRefusal(reason)).toBe(false);
+  });
+});
+
+describe('a saved picture goes through the same guards', () => {
+  // The picture is one more capture on the guarded render, so it can only be taken after
+  // the landing and action checks have passed. A capture placed earlier would save a page nobody vetted.
+  test('the full-page PNG is taken after the last landing check', () => {
+    expect(renderFn).toMatch(/screenshot\(\{ fullPage: true, type: 'png' \}\)/);
+    const lastLandingCheck = renderFn.lastIndexOf('assertLandedSameSite(page.url()');
+    expect(lastLandingCheck).toBeGreaterThan(-1);
+    expect(renderFn.indexOf('return await capture(page)')).toBeGreaterThan(lastLandingCheck);
+  });
+
+  test('a refused address yields no picture', async () => {
+    // Without a local browser the rung returns null before any request, so this holds here. The refusal
+    // reason itself is pinned by the isSecurityRefusal table above and by the live screenshot run.
+    expect(await screenshotViaLocalChromium('http://169.254.169.254/latest/meta-data', undefined, () => {})).toBeNull();
   });
 });
