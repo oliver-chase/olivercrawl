@@ -27,6 +27,15 @@ function collapse(text: string): string {
 }
 
 /**
+ * Elements and text nodes walked per page. Past this, the rest of the page is dropped and the Markdown is
+ * marked cut. shortcut: a fixed node count, so output is the same on every machine; upgrade to a time
+ * budget only if node count stops predicting cost.
+ */
+const MAX_NODES = 20_000;
+
+const TRUNCATED = '\n[TRUNCATED]';
+
+/**
  * Convert a page's main content region to Markdown.
  *
  * Mutates nothing the caller can see: chrome is removed from a CLONE, because
@@ -40,39 +49,8 @@ export function htmlToMarkdown($: CheerioAPI, options: { maxChars?: number; base
 
   // Clone before stripping — see the note above.
   const scope = region.clone();
-  scope.find(CHROME_SELECTOR).remove();
-  // Hidden text is not shown to a visitor, so it does not reach the model: an old, withdrawn listing is the usual case.
-  scope.find('*').filter((_, el) => $(el).attr('hidden') !== undefined || HIDDEN_STYLE.test($(el).attr('style') ?? '')).remove();
-  scope.find('form').each((_, form) => {
-    if (isInputForm($(form) as Cheerio<AnyNode>)) $(form).remove();
-  });
-
-  // Links and images leave as absolute http(s) URLs or not at all: a javascript: or private-address
-  // href in the Markdown would reach whatever renders it. Unsafe ones keep their label or alt text, and a
-  // data: image is left for inlineImage, which emits only its alt text.
-  const safeUrl = (raw: string | undefined) => {
-    if (!raw) return null;
-    try {
-      const resolved = new URL(raw.trim(), options.baseUrl).toString();
-      return isSafeHttpUrl(resolved) ? resolved : null;
-    } catch {
-      return null;
-    }
-  };
-  scope.find('a[href]').each((_, a) => {
-    const url = safeUrl($(a).attr('href'));
-    if (url) $(a).attr('href', url);
-    else $(a).removeAttr('href');
-  });
-  scope.find('img').each((_, img) => {
-    for (const attr of ['src', 'data-src']) {
-      const raw = $(img).attr(attr);
-      if (raw === undefined || /^data:/i.test(raw.trim())) continue;
-      const url = safeUrl(raw);
-      if (url) $(img).attr(attr, url);
-      else $(img).removeAttr(attr);
-    }
-  });
+  const walk: Walk = { $, baseUrl: options.baseUrl, visited: 0, cut: false };
+  prune(walk, scope.get(0)!);
 
   const blocks: string[] = [];
   renderChildren($, scope, blocks, { listDepth: 0 });
@@ -82,12 +60,70 @@ export function htmlToMarkdown($: CheerioAPI, options: { maxChars?: number; base
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-  return capMarkdown(out, options.maxChars);
+  const capped = capMarkdown(out, options.maxChars);
+  return walk.cut && !capped.endsWith(TRUNCATED) ? `${capped}${TRUNCATED}` : capped;
+}
+
+type Walk = { $: CheerioAPI; baseUrl?: string; visited: number; cut: boolean };
+
+/**
+ * One walk of the clone that strips chrome, hidden elements and input forms and makes link and image URLs
+ * absolute, so the cost follows the node budget and the size of the page does not matter. A cheerio find()
+ * per selector rescans the whole subtree, and on a 30,000-paragraph page those scans alone took seconds.
+ *
+ * Hidden text is not shown to a visitor, so it does not reach the model: an old, withdrawn listing is the
+ * usual case. Links and images leave as absolute http(s) URLs or as their label or alt text. A javascript:
+ * or private-address href in the Markdown would reach whatever renders it, and a data: image is left for
+ * inlineImage, which emits only its alt text.
+ */
+function prune(walk: Walk, parent: AnyNode): void {
+  const { $ } = walk;
+  const kids = (parent as { children?: AnyNode[] }).children ?? [];
+  const kept: AnyNode[] = [];
+  for (const child of kids) {
+    if (walk.visited >= MAX_NODES) {
+      walk.cut = true;
+      break;
+    }
+    walk.visited++;
+    if (child.type !== 'tag') {
+      kept.push(child);
+      continue;
+    }
+    const $child = $(child) as Cheerio<AnyNode>;
+    if ($child.is(CHROME_SELECTOR) || ($child.is('form') && isInputForm($child)) || isHidden($child)) continue;
+    const tag = (child as { name: string }).name.toLowerCase();
+    const urlAttrs = tag === 'a' ? ['href'] : tag === 'img' ? ['src', 'data-src'] : [];
+    for (const attr of urlAttrs) {
+      const raw = $child.attr(attr);
+      if (raw === undefined || (tag === 'img' && /^data:/i.test(raw.trim()))) continue;
+      const url = safeUrl(raw, walk.baseUrl);
+      if (url) $child.attr(attr, url);
+      else $child.removeAttr(attr);
+    }
+    prune(walk, child);
+    kept.push(child);
+  }
+  if (kept.length !== kids.length) (parent as { children: AnyNode[] }).children = kept;
+}
+
+function isHidden($el: Cheerio<AnyNode>): boolean {
+  return $el.attr('hidden') !== undefined || HIDDEN_STYLE.test($el.attr('style') ?? '');
+}
+
+function safeUrl(raw: string, baseUrl: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const resolved = new URL(raw.trim(), baseUrl).toString();
+    return isSafeHttpUrl(resolved) ? resolved : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Cut Markdown to `cap` characters and mark the cut, the one form every truncated page takes. */
 export function capMarkdown(markdown: string, cap?: number): string {
-  return cap && markdown.length > cap ? `${markdown.slice(0, cap)}\n[TRUNCATED]` : markdown;
+  return cap && markdown.length > cap ? `${markdown.slice(0, cap)}${TRUNCATED}` : markdown;
 }
 
 type Ctx = { listDepth: number };
