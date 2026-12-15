@@ -27,7 +27,7 @@ Version 0.18.0 arrived in one commit, followed by safety fixes, shared test fixt
 | Bounded reads | Read a response body up to its byte cap, marking it cut when it passes, and follow redirects one validated hop at a time | `src/fetch/http-mechanics.ts` | `tests/fetch/bounded-reads.test.ts` |
 | Discovery | Find the URLs of a site | `src/map-site.ts`, `src/crawl-seeds.ts`, `src/fetch/sitemap-discovery.ts` | `tests/lanes/map-site.test.ts`, `tests/fetch/` |
 | Extraction and guard | Turn pages into Markdown and screen injected instructions | `src/extract/`, `src/guard/` | `tests/extract/`, `tests/guard/`, `tests/accuracy/` |
-| Command line | Run scrape, crawl, map and search from a terminal | `src/cli.ts` | `tests/cli.test.ts` |
+| Command line | Run scrape, crawl, map, search and screenshot from a terminal | `src/cli.ts` | `tests/cli.test.ts` |
 | Documents | Say what the library promises | `README.md`, `docs/`, `.gitignore` | `scripts/check-decisions.mjs`, `tests/readme-snippet.test.ts` |
 | Repo gates | Validate and gate commits and releases | `.githooks/`, `scripts/`, `.github/workflows/check.yml` | `tests/repo/`, `tests/import-check.test.ts` |
 

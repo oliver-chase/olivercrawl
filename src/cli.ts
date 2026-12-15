@@ -1,15 +1,18 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { configFromEnv, createCrawler, crawlSite, mapSite } from './index.js';
+import { configFromEnv, createCrawler, crawlSite, isLocalRenderAvailable, mapSite } from './index.js';
+import { screenshotViaLocalChromium } from './fetch/local-render.js';
+import { assertTargetEligible } from './fetch/host-policy.js';
 
 const USAGE = `Usage: olivercrawl <command> [options]
 
   scrape <url>             print one page as Markdown
   crawl <url> [--max-pages N]   print the pages of a site as Markdown
   map <url> [--max-urls N]      list the URLs of a site
-  search <query>           search the web (set OLIVERCRAWL_SEARXNG_URL, or a Serper or Tavily key)`;
+  search <query>           search the web (set OLIVERCRAWL_SEARXNG_URL, or a Serper or Tavily key)
+  screenshot <url> <file>  save a full-page PNG (needs local Chromium: npm install playwright && npx playwright install chromium)`;
 
 type Io = { out: (text: string) => void; err: (text: string) => void; env?: Record<string, string | undefined> };
 
@@ -23,8 +26,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
     return 2;
   }
   const [command, ...rest] = parsed.positionals;
-  const arg = rest.join(' ');
-  if (!arg || !['scrape', 'crawl', 'map', 'search'].includes(command ?? '')) {
+  const isShot = command === 'screenshot';
+  const arg = isShot ? (rest[0] ?? '') : rest.join(' ');
+  if (!arg || !['scrape', 'crawl', 'map', 'search', 'screenshot'].includes(command ?? '') || (isShot && rest.length !== 2)) {
     io.err(USAGE);
     return 2;
   }
@@ -45,6 +49,28 @@ export async function main(argv: string[], io: Io): Promise<number> {
     target = { baseUrl: new URL(arg).origin, robotsPolicy: 'unknown' as const };
   } catch {
     return fail('invalid_url', arg);
+  }
+
+  if (command === 'screenshot') {
+    // The same policy gate a crawl runs (robots posture, eligibility), then a render through the guarded local browser.
+    try {
+      assertTargetEligible(await crawler.resolveTarget(target));
+    } catch (error) {
+      return fail('blocked', error instanceof Error ? error.message : String(error));
+    }
+    if (!(await isLocalRenderAvailable())) {
+      return fail('no_local_browser', 'install one with: npm install playwright && npx playwright install chromium');
+    }
+    let blocked: string | null = null;
+    const png = await screenshotViaLocalChromium(arg, undefined, (reason) => (blocked = reason));
+    if (!png) return blocked ? fail('blocked', blocked) : fail('render_failed', `the local browser did not load ${arg}`);
+    try {
+      writeFileSync(rest[1]!, png);
+    } catch (error) {
+      return fail('write_failed', error instanceof Error ? error.message : String(error));
+    }
+    io.out(`saved ${rest[1]}`);
+    return 0;
   }
 
   if (command === 'scrape') {

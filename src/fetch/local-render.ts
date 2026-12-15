@@ -51,6 +51,7 @@ export type RenderPage = {
   click: (selector: string, o: { timeout: number }) => Promise<unknown>;
   waitForTimeout: (ms: number) => Promise<unknown>;
   evaluate: (fn: string) => Promise<unknown>;
+  screenshot: (o: { fullPage: boolean; type: 'png' }) => Promise<Buffer>;
 };
 
 /**
@@ -224,7 +225,38 @@ export async function renderViaLocalChromium(
    */
   onBlocked?: (reason: string) => void,
 ): Promise<string | null> {
-  if (!enabled || !url || !hasNodeRuntime()) return null;
+  if (!enabled) return null;
+  return renderGuarded(url, actions, dnsLookup, onBlocked, async (page) => {
+    const html = await page.content();
+    return html && html.length > 0 ? html : null;
+  });
+}
+
+/**
+ * A full-page PNG of the page the local browser loads, through the same guards as renderViaLocalChromium.
+ * Opting in is the call itself, so there is no `enabled` flag. Null means the same as for the HTML render:
+ * the browser is missing or the render failed, and a security refusal reaches `onBlocked`.
+ */
+export async function screenshotViaLocalChromium(
+  url: string,
+  dnsLookup?: DnsLookupFn,
+  onBlocked?: (reason: string) => void,
+): Promise<Buffer | null> {
+  return renderGuarded(url, [], dnsLookup, onBlocked, (page) => page.screenshot({ fullPage: true, type: 'png' }));
+}
+
+/**
+ * The guarded render both public renders share: one navigation and subresource screen, the landing checks,
+ * the browser actions, then `capture` reads the loaded page. Returns null when the rung cannot run or fails.
+ */
+async function renderGuarded<T>(
+  url: string,
+  actions: BrowserAction[],
+  dnsLookup: DnsLookupFn | undefined,
+  onBlocked: ((reason: string) => void) | undefined,
+  capture: (page: RenderPage) => Promise<T | null>,
+): Promise<T | null> {
+  if (!url || !hasNodeRuntime()) return null;
   const pw = await importPlaywright();
   if (!pw) return null;
 
@@ -311,8 +343,7 @@ export async function renderViaLocalChromium(
     // Actions can navigate too, so the check repeats after they run.
     await assertLandedSameSite(page.url(), url, dnsLookup);
     if (blockedHops.length > 0) throw new Error(`Render blocked a redirect hop — ${blockedHops[0]}`);
-    const html = await page.content();
-    return html && html.length > 0 ? html : null;
+    return await capture(page);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     if (isSecurityRefusal(reason)) onBlocked?.(reason);

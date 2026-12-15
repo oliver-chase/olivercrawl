@@ -53,9 +53,10 @@ olivercrawl scrape https://example.com/            # one page as Markdown
 olivercrawl crawl https://example.com/ --max-pages 20
 olivercrawl map https://example.com/ --max-urls 100
 olivercrawl search "riverside concerts"            # needs OLIVERCRAWL_SEARXNG_URL or a paid key
+olivercrawl screenshot https://example.com/ page.png   # full-page PNG, needs local Chromium
 ```
 
-The command reads each site's robots.txt, as `autoRobots` does, and takes its other settings from the same environment variables as `configFromEnv`. A page it cannot read prints its reason to stderr and exits 1, and a bad command line exits 2.
+The command reads each site's robots.txt, as `autoRobots` does, and takes its other settings from the same environment variables as `configFromEnv`. `screenshot` renders the page in local Chromium (`npm install playwright && npx playwright install chromium`) through the same address and redirect checks as `localRender`, and writes the PNG only when it succeeds. A page it cannot read prints its reason to stderr and exits 1, and a bad command line exits 2.
 
 ## How a page is fetched
 

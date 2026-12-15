@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { main } from '@/cli';
 import { htmlPage } from './helpers';
@@ -71,4 +74,21 @@ test('an unknown command prints usage and exits 2', async () => {
   const { code, err } = await run(['frobnicate']);
   expect(code).toBe(2);
   expect(err).toContain('Usage');
+});
+
+test.each([
+  ['a robots.txt that refuses the page', 'User-agent: *\nDisallow: /', 'blocked'],
+  ['no local browser', 'User-agent: *\nAllow: /', 'npx playwright install chromium'],
+])('screenshot with %s prints the reason, writes no file and exits 1', async (_case, robots, reason) => {
+  const dir = mkdtempSync(join(tmpdir(), 'shot-'));
+  try {
+    stubNetwork((url) => (url.endsWith('/robots.txt') ? new Response(robots, { status: 200 }) : htmlPage('<p>x</p>')));
+    const file = join(dir, 'page.png');
+    const { code, err } = await run(['screenshot', 'https://example.com/', file]);
+    expect(code).toBe(1);
+    expect(err).toContain(reason);
+    expect(existsSync(file)).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
