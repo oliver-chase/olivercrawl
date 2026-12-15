@@ -6,12 +6,13 @@ import { USER_AGENT, dns, check, assert, skipIfProviderUnavailable } from './har
 export async function searchChecks() {
   console.log('\nSearch (skipped without a key)');
   // Reads the keys the way the library does, OLIVERCRAWL_* first and the bare names second.
-  const { vendor } = configFromEnv(process.env);
-  if (vendor?.serper || vendor?.tavily) {
+  const { vendor, searxngUrl } = configFromEnv(process.env);
+  if (searxngUrl || vendor?.serper || vendor?.tavily) {
     const searchCrawler = createCrawler({
       userAgent: USER_AGENT,
       dnsLookup: dns,
       autoRobots: true,
+      searxngUrl,
       vendor: { serper: vendor.serper, tavily: vendor.tavily },
     });
 
@@ -39,6 +40,6 @@ export async function searchChecks() {
       return `${found.pages.length} read, ${found.skipped.length} skipped`;
     });
   } else {
-    console.log('  (no OLIVERCRAWL_SERPER_KEY or OLIVERCRAWL_TAVILY_KEY (the bare names are read too) — search checks skipped)');
+    console.log('  (no OLIVERCRAWL_SEARXNG_URL, OLIVERCRAWL_SERPER_KEY or OLIVERCRAWL_TAVILY_KEY (the bare key names are read too) — search checks skipped)');
   }
 }

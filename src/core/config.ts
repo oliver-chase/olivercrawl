@@ -122,6 +122,7 @@ const PLACEHOLDER_VALUE = /^(?:x{4,}|\*{4,}|\.{3,}|<.*>|your[-_ ]|change[-_ ]?me
  *   OLIVERCRAWL_USER_AGENT
  *   OLIVERCRAWL_FIRECRAWL_KEY  | FIRECRAWL_API_KEY
  *   OLIVERCRAWL_APIFY_TOKEN    | APIFY_API_TOKEN
+ *   OLIVERCRAWL_SEARXNG_URL    (a SearXNG server you run; free search)
  *   OLIVERCRAWL_TAVILY_KEY     | TAVILY_API_KEY
  *   OLIVERCRAWL_SERPER_KEY     | SERPER_API_KEY
  *   OLIVERCRAWL_VENDOR_ORDER   (comma-separated)
@@ -151,6 +152,7 @@ export function configFromEnv(env: EnvBag = safeProcessEnv(), overrides: Partial
     ...(env.OLIVERCRAWL_AUTO_ROBOTS === '1' ? { autoRobots: true } : {}),
     ...(order && order.length > 0 ? { vendorRungOrder: order } : {}),
     ...(searchOrder && searchOrder.length > 0 ? { searchProviderOrder: searchOrder } : {}),
+    ...(env.OLIVERCRAWL_SEARXNG_URL ? { searxngUrl: env.OLIVERCRAWL_SEARXNG_URL } : {}),
     ...overrides,
   };
 }

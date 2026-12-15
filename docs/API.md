@@ -126,7 +126,7 @@ A search provider is untrusted on both counts, so results are filtered before yo
 
 Check `injectionFiltered` if you display snippets; an empty snippet on a real URL is otherwise puzzling, and the flag is itself a useful signal about the page behind it.
 
-Returns an outcome object on purpose: an empty array cannot tell you whether the web had nothing, your key was missing, or your budget said no. Serper is tried before Tavily by default. Provider results are filtered through the same URL-safety check as extracted links, so a `javascript:` or private-host result never reaches you. `searchAndCrawl` sets no robots posture on a result, so it skips every result as `blocked` unless the crawler has `autoRobots: true`.
+Returns an outcome object on purpose: an empty array cannot tell you whether the web had nothing, your key was missing, or your budget said no. A SearXNG server you run (`searxngUrl`) is tried first when set, and it is free, so it is never budget-checked. Serper is tried before Tavily by default. Provider results are filtered through the same URL-safety check as extracted links, so a `javascript:` or private-host result never reaches you. `searchAndCrawl` sets no robots posture on a result, so it skips every result as `blocked` unless the crawler has `autoRobots: true`.
 
 ---
 

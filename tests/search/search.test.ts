@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { search, availableSearchProviders } from '@/search/index';
-import { resolveConfig } from '@/core/config';
+import { configFromEnv, resolveConfig } from '@/core/config';
 import type { UsageEvent } from '@/core/types';
 
 // Search is a separate surface from crawling — no target, no same-site rule,
@@ -42,9 +42,42 @@ describe('availableSearchProviders', () => {
 describe('search — outcomes are distinguishable', () => {
   // This returns an outcome and not a bare array because a
   // caller cannot tell these three apart from an empty array.
-  test('no key configured is reported as such and never as "no results"', async () => {
+  test('no key configured is reported as such and never as "no results", naming the free server first', async () => {
     const result = await search('anything', resolveConfig({ userAgent: 'T/1' }));
     expect(result).toMatchObject({ ok: false, reason: 'no_provider_configured' });
+    if (result.ok) throw new Error('expected failure');
+    expect(result.detail).toMatch(/^No search provider is configured\. Set OLIVERCRAWL_SEARXNG_URL/);
+  });
+
+  test('a SearXNG server answers with no paid key, names searxng, and makes no budget call', async () => {
+    let requested = '';
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requested = String(input);
+      return new Response(
+        JSON.stringify({ results: [{ title: 'Venue Events', content: 'Live music every Friday.', url: 'https://venue.example.com/events' }] }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    let budgetCalls = 0;
+
+    const config = resolveConfig(
+      configFromEnv({ OLIVERCRAWL_SEARXNG_URL: 'http://localhost:8080/' }, {
+        userAgent: 'T/1',
+        checkBudget: () => {
+          budgetCalls++;
+          return true;
+        },
+      }),
+    );
+    const result = await search('venue events', config);
+
+    expect(result).toMatchObject({
+      ok: true,
+      provider: 'searxng',
+      results: [{ title: 'Venue Events', snippet: 'Live music every Friday.', url: 'https://venue.example.com/events' }],
+    });
+    expect(requested).toBe('http://localhost:8080/search?q=venue+events&format=json');
+    expect(budgetCalls).toBe(0);
   });
 
   test('a genuine empty result set is reported as no_results', async () => {
@@ -258,6 +291,35 @@ describe('search — provider fallback', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error('expected results');
     expect(result.provider).toBe('tavily');
+  });
+
+  // A SearXNG server with JSON output off answers 403. The report says so, and
+  // a paid provider configured behind it is still tried.
+  test('a SearXNG server that cannot answer says why, and a paid provider is tried next', async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('http://localhost:8080')) return new Response('forbidden', { status: 403 });
+      return serperBody([{ title: 'Found', snippet: 'Serper had it.', link: 'https://a.example.com/' }]);
+    }) as typeof fetch;
+
+    const events: UsageEvent[] = [];
+    const config = resolveConfig({
+      userAgent: 'T/1',
+      searxngUrl: 'http://localhost:8080',
+      vendor: { serper: 'serper-key-long' },
+      onUsage: (e) => events.push(e),
+    });
+    const result = await search('q', config);
+
+    expect(result).toMatchObject({ ok: true, provider: 'serper' });
+    expect(events.some((e) => e.rung === 'searxng' && !e.ok && /JSON output off/.test(e.error ?? ''))).toBe(true);
+  });
+
+  test('a SearXNG server alone that cannot answer is reported with its status and the JSON hint', async () => {
+    globalThis.fetch = (async () => new Response('forbidden', { status: 403 })) as typeof fetch;
+    const result = await search('q', resolveConfig({ userAgent: 'T/1', searxngUrl: 'http://localhost:8080' }));
+    expect(result).toMatchObject({ ok: false, reason: 'error' });
+    if (result.ok) throw new Error('expected failure');
+    expect(result.detail).toMatch(/searxng: SearXNG HTTP 403 \(JSON output off/);
   });
 
   // SEARCH-DIAG-2: every provider erroring is an OUTAGE and never an empty result

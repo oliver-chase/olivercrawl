@@ -155,7 +155,26 @@ Images, video and other binaries are refused. PDFs are read when the optional `u
 
 ## Search
 
-Fetching a known URL needs no provider. Finding URLs needs one, and search providers charge per query, so `crawler.search()` requires a key. `searchAndCrawl(crawler, query)` searches and crawls the results. Results pass through the same hostname checks as every other URL, since a provider can return sites you have not vetted, and each result is skipped as `blocked` unless the crawler has `autoRobots: true`. [API](docs/API.md#search) shows the result shape and how results are filtered.
+Fetching a known URL needs no provider. Finding URLs needs one. The free choice is a [SearXNG](https://github.com/searxng/searxng) server you run: set `OLIVERCRAWL_SEARXNG_URL` and `crawler.search()` tries it first, with no key and no budget check. Paid providers (Serper, then Tavily) are tried after it when their keys are set. With none configured, `crawler.search()` returns `no_provider_configured`, and its detail names `OLIVERCRAWL_SEARXNG_URL` first.
+
+To run a SearXNG server with Docker:
+
+```bash
+docker run -d --name searxng -p 8080:8080 -v "$PWD/searxng:/etc/searxng" searxng/searxng
+```
+
+Start it once so it writes `searxng/settings.yml`, then add `json` to `search.formats` in that file:
+
+```yaml
+search:
+  formats:
+    - html
+    - json
+```
+
+Run `docker restart searxng`, then set `OLIVERCRAWL_SEARXNG_URL=http://localhost:8080`. A server with JSON output off answers 403, and the search result's `detail` says so. Public search engines may rate-limit or block a server that sends many queries, so a free search can come back empty or fail; a paid key is the fallback.
+
+`searchAndCrawl(crawler, query)` searches and crawls the results. Results pass through the same hostname checks as every other URL, since a provider can return sites you have not vetted, and each result is skipped as `blocked` unless the crawler has `autoRobots: true`. [API](docs/API.md#search) shows the result shape and how results are filtered.
 
 ## Configuration
 
