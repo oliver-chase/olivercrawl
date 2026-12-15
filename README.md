@@ -54,9 +54,12 @@ olivercrawl crawl https://example.com/ --max-pages 20
 olivercrawl map https://example.com/ --max-urls 100
 olivercrawl search "riverside concerts"            # needs OLIVERCRAWL_SEARXNG_URL or a paid key
 olivercrawl screenshot https://example.com/ page.png   # full-page PNG, needs local Chromium
+olivercrawl scrape https://example.com/ --action 'fill:input[name=q]=riverside concerts' --action 'click:button[type=submit]'
 ```
 
 The command reads each site's robots.txt, as `autoRobots` does, and takes its other settings from the same environment variables as `configFromEnv`. `screenshot` renders the page in local Chromium (`npm install playwright && npx playwright install chromium`) through the same address and redirect checks as `localRender`, and writes the PNG only when it succeeds. A page it cannot read prints its reason to stderr and exits 1, and a bad command line exits 2.
+
+`scrape --action` runs steps in local Chromium before the page is read, in the order the flags are given: `click:SELECTOR` and `fill:SELECTOR=VALUE`. The value follows the last `=`, so a value cannot contain one. A password field is never typed into: the page still prints, and the refusal goes to stderr as `local-render:`. A step needs the local browser, so the command exits 1 without it rather than skipping the step.
 
 ## How a page is fetched
 

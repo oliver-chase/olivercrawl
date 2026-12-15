@@ -77,6 +77,23 @@ test('an unknown command prints usage and exits 2', async () => {
 });
 
 test.each([
+  ['a fill with no value', ['scrape', 'https://example.com/', '--action', 'fill:.search']],
+  ['an unknown step', ['scrape', 'https://example.com/', '--action', 'hover:.menu']],
+  ['a step on crawl', ['crawl', 'https://example.com/', '--action', 'click:.more']],
+])('%s is a bad command line and exits 2', async (_case, argv) => {
+  const { code, err } = await run(argv);
+  expect(code).toBe(2);
+  expect(err).toContain('--action');
+});
+
+test('scrape with a step and no local browser exits 1 and says how to install one', async () => {
+  // Without the browser the crawl would skip the step silently, so the command refuses first.
+  const { code, err } = await run(['scrape', 'https://example.com/', '--action', 'click:.more']);
+  expect(code).toBe(1);
+  expect(err).toContain('npx playwright install chromium');
+});
+
+test.each([
   ['a robots.txt that refuses the page', 'User-agent: *\nDisallow: /', 'blocked'],
   ['no local browser', 'User-agent: *\nAllow: /', 'npx playwright install chromium'],
 ])('screenshot with %s prints the reason, writes no file and exits 1', async (_case, robots, reason) => {

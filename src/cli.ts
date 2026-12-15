@@ -2,13 +2,15 @@
 import { realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { configFromEnv, createCrawler, crawlSite, isLocalRenderAvailable, mapSite } from './index.js';
-import { screenshotViaLocalChromium } from './fetch/local-render.js';
+import { configFromEnv, createCrawler, crawlSite, isLocalRenderAvailable, mapSite, type UsageEvent } from './index.js';
+import { screenshotViaLocalChromium, type BrowserAction } from './fetch/local-render.js';
 import { assertTargetEligible } from './fetch/host-policy.js';
+
+const LOCAL_BROWSER_HINT = 'install one with: npm install playwright && npx playwright install chromium';
 
 const USAGE = `Usage: olivercrawl <command> [options]
 
-  scrape <url>             print one page as Markdown
+  scrape <url> [--action STEP]  print one page as Markdown. STEP is click:SELECTOR or fill:SELECTOR=VALUE, run in order in local Chromium (repeat for more)
   crawl <url> [--max-pages N]   print the pages of a site as Markdown
   map <url> [--max-urls N]      list the URLs of a site
   search <query>           search the web (set OLIVERCRAWL_SEARXNG_URL, or a Serper or Tavily key)
@@ -16,11 +18,23 @@ const USAGE = `Usage: olivercrawl <command> [options]
 
 type Io = { out: (text: string) => void; err: (text: string) => void; env?: Record<string, string | undefined> };
 
+/** One --action value: `click:SELECTOR`, or `fill:SELECTOR=VALUE` where the value follows the last `=`. */
+function parseStep(text: string): BrowserAction | null {
+  const click = /^click:(.+)$/.exec(text);
+  if (click) return { type: 'click', selector: click[1]! };
+  const fill = /^fill:(.+)=([^=]*)$/.exec(text);
+  return fill ? { type: 'fill', selector: fill[1]!, value: fill[2]! } : null;
+}
+
 /** Run one command and return the exit status: 0 for a result, 1 for a failure, 2 for a bad command line. */
 export async function main(argv: string[], io: Io): Promise<number> {
   let parsed;
   try {
-    parsed = parseArgs({ args: argv, allowPositionals: true, options: { 'max-pages': { type: 'string' }, 'max-urls': { type: 'string' } } });
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: { 'max-pages': { type: 'string' }, 'max-urls': { type: 'string' }, action: { type: 'string', multiple: true } },
+    });
   } catch (error) {
     io.err(`${error instanceof Error ? error.message : String(error)}\n${USAGE}`);
     return 2;
@@ -32,9 +46,23 @@ export async function main(argv: string[], io: Io): Promise<number> {
     io.err(USAGE);
     return 2;
   }
+  // Order matters (fill, then click), so the steps are read in the order the flags were given.
+  const steps = (parsed.values.action ?? []).map(parseStep);
+  if (steps.includes(null) || (steps.length > 0 && command !== 'scrape')) {
+    io.err(`--action takes click:SELECTOR or fill:SELECTOR=VALUE, and only scrape reads it\n${USAGE}`);
+    return 2;
+  }
+  const actions = steps as BrowserAction[];
 
-  // autoRobots reads the site's own robots.txt, so the user sets nothing.
-  const crawler = createCrawler(configFromEnv(io.env, { autoRobots: true }));
+  // autoRobots reads the site's own robots.txt, so the user sets nothing. Steps need the local browser, so they turn that rung on,
+  // and a refused step arrives as a local-render usage event.
+  const refusals: string[] = [];
+  const onUsage = (event: UsageEvent) => {
+    if (event.rung === 'local-render' && !event.ok && event.error) refusals.push(event.error);
+  };
+  const crawler = createCrawler(
+    configFromEnv(io.env, { autoRobots: true, ...(actions.length > 0 ? { localRender: true, browserActions: actions, onUsage } : {}) }),
+  );
   const fail = (reason: string, detail: string) => (io.err(`${reason}: ${detail}`), 1);
 
   if (command === 'search') {
@@ -58,9 +86,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     } catch (error) {
       return fail('blocked', error instanceof Error ? error.message : String(error));
     }
-    if (!(await isLocalRenderAvailable())) {
-      return fail('no_local_browser', 'install one with: npm install playwright && npx playwright install chromium');
-    }
+    if (!(await isLocalRenderAvailable())) return fail('no_local_browser', LOCAL_BROWSER_HINT);
     let blocked: string | null = null;
     const png = await screenshotViaLocalChromium(arg, undefined, (reason) => (blocked = reason));
     if (!png) return blocked ? fail('blocked', blocked) : fail('render_failed', `the local browser did not load ${arg}`);
@@ -74,7 +100,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
   }
 
   if (command === 'scrape') {
+    // Steps run only in the local browser, and a crawl would skip them silently without it.
+    if (actions.length > 0 && !(await isLocalRenderAvailable())) return fail('no_local_browser', LOCAL_BROWSER_HINT);
     const result = await crawler.crawl(target, arg);
+    for (const refusal of refusals) io.err(`local-render: ${refusal}`);
     if (!result.ok) return fail(result.reason, result.detail);
     io.out(result.pages[0]?.markdown ?? '');
     return 0;

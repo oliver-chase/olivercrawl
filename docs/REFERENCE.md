@@ -102,16 +102,18 @@ createCrawler({
   localRender: true,
   browserActions: [
     { type: 'click', selector: '.load-more' },
+    { type: 'fill', selector: 'input[name=q]', value: 'riverside concerts' },
     { type: 'scroll', times: 3 },
     { type: 'wait', ms: 500 },
   ],
 });
 ```
 
-Runs on the local-render rung only. The bounds are library constants, not
+Runs on the local-render rung only, which a crawl with steps tries first. The bounds are library constants, not
 options: at most 10 actions, 20 seconds total, 5 seconds per wait. A step that
 fails is skipped and the run continues, because a missing "Load more" usually means
-everything already loaded. The page's origin is re-checked after every step and
+everything already loaded. A `fill` never types into a password field: that step is refused, the
+page still renders without it, and the refusal reaches `onBlocked`. The page's origin is re-checked after every step and
 the run stops if it navigated away — a click can navigate, and continuing to
 script a page that was never vetted would be a request forgery with a real
 browser behind it.

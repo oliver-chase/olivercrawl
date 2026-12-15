@@ -53,7 +53,7 @@ Everything the package exports, grouped by what you would reach for it to do.
 |---|---|
 | `isLocalRenderAvailable()` | Whether `playwright` can be loaded here |
 | `MAX_ACTIONS` · `MAX_ACTION_TOTAL_MS` | The `browserActions` limits: 10 actions and 20 seconds in all |
-| `renderViaLocalChromium(url, enabled, actions?, dnsLookup?, onBlocked?)` | Local browser render, with optional `browserActions`; `onBlocked` hears a security refusal |
+| `renderViaLocalChromium(url, enabled, actions?, dnsLookup?, onBlocked?)` | Local browser render, with optional `browserActions`; `onBlocked` hears a security refusal or a refused step |
 | `renderViaService` · `renderServiceFrom` | Your own render service |
 | `fetchViaWayback(url, options)` | Internet Archive capture — free, gated (see [LANES](LANES.md)) |
 | `extractPdfText(bytes)` | PDF text layer, via the optional `unpdf` package |
@@ -87,7 +87,7 @@ Everything the package exports, grouped by what you would reach for it to do.
 | `store` · `recrawlMinIntervalMs` · `recrawlMaxIntervalMs` · `storeIntervalMs` | Keep crawl state in a `CrawlStore`, with a recrawl wait from one hour to seven days and saves one second apart ([LANES](LANES.md#making-re-crawls-cheap)) |
 | `autoRobots` | Resolve an unknown robots posture by fetching robots.txt. **Required** for `crawlSite` on targets with no stored `robotsPolicy`, which otherwise fail closed |
 | `localRender` | Free local Chromium rung |
-| `browserActions` | Click/scroll/wait before capture, on the local render rung |
+| `browserActions` | Click/fill/scroll/wait before capture, on the local render rung |
 | `jinaEndpoint` | Point the reader rung at your own Apache-2.0 deployment in place of the public one |
 | `jinaRung` | `false` turns the reader rung off, for a caller with its own reader fallback (default on) |
 | `renderWhenTextBelow` | Escalate to render when a page parsed but is implausibly short — a JS page shipping only nav and footer otherwise reads as a success |

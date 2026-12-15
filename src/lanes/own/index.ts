@@ -161,6 +161,11 @@ export async function crawlWithOwnLane(
   let spentLadder: CrawlResult | null = null;
   const ladder = (priorDetail: string, flags?: LadderFlags): Promise<CrawlResult> =>
     spentLadder ? Promise.resolve(spentLadder) : freeFallbackLadder(url, config, options, started, priorDetail, target, flags);
+  // PARITY-ACTIONS-1: actions run only in the local render, and a page with text never reaches it, so a caller who
+  // sets them renders first.
+  if (config.localRender === true && (config.browserActions?.length ?? 0) > 0) {
+    return ladder('Browser actions are set: rendering first.');
+  }
   if (config.rungMemory !== false && shouldSkipDirectFetch(config.rungMemoryStore, requestUrl.hostname)) {
     const viaMemory = await ladder('Direct fetch skipped: this host is known to serve it only via a later rung.');
     if (viaMemory.ok) return viaMemory;

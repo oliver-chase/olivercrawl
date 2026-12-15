@@ -49,6 +49,8 @@ export type RenderPage = {
   mainFrame: () => unknown;
   url: () => string;
   click: (selector: string, o: { timeout: number }) => Promise<unknown>;
+  fill: (selector: string, value: string, o: { timeout: number }) => Promise<unknown>;
+  $eval: (selector: string, fn: (el: { type?: unknown }) => unknown) => Promise<unknown>;
   waitForTimeout: (ms: number) => Promise<unknown>;
   evaluate: (fn: string) => Promise<unknown>;
   screenshot: (o: { fullPage: boolean; type: 'png' }) => Promise<Buffer>;
@@ -67,6 +69,7 @@ export type RenderPage = {
  */
 export type BrowserAction =
   | { type: 'click'; selector: string }
+  | { type: 'fill'; selector: string; value: string }
   | { type: 'scroll'; times?: number }
   | { type: 'wait'; ms: number };
 
@@ -78,23 +81,32 @@ const ACTION_STEP_TIMEOUT_MS = 5_000;
 
 /** Exported for tests: the security-relevant logic is here, and the
  *  playwright import seam is deliberately invisible to bundlers, so this
- *  cannot be reached by mocking the module. */
-export async function runActions(page: RenderPage, actions: BrowserAction[], origin: string): Promise<void> {
+ *  cannot be reached by mocking the module. Returns the steps refused, so the
+ *  caller can report them; the page is still captured without them. */
+export async function runActions(page: RenderPage, actions: BrowserAction[], origin: string): Promise<string[]> {
   const deadline = Date.now() + MAX_ACTION_TOTAL_MS;
+  const refused: string[] = [];
 
   // Every timed step is clamped to the time left, so the last one cannot run past the budget.
   const left = (ms: number) => Math.max(0, Math.min(ms, deadline - Date.now()));
 
   for (const action of actions.slice(0, MAX_ACTIONS)) {
-    if (Date.now() >= deadline) return;
+    if (Date.now() >= deadline) return refused;
 
     try {
       if (action.type === 'click') {
         await page.click(action.selector, { timeout: left(ACTION_STEP_TIMEOUT_MS) });
+      } else if (action.type === 'fill') {
+        // A password field is never typed into: a script has no business with a login, so the check runs before any text does.
+        // shortcut: the check and the fill are two calls, so a page could retype the field between them, upgrade: a single call that checks and fills the element.
+        // Passed as a function: playwright serializes it and calls it on the matched element, which returns its type.
+        const kind = await page.$eval(action.selector, (el) => el.type);
+        if (kind === 'password') refused.push(`refused fill of ${action.selector}: a password field is never typed into`);
+        else await page.fill(action.selector, action.value, { timeout: left(ACTION_STEP_TIMEOUT_MS) });
       } else if (action.type === 'scroll') {
         const times = Math.min(Math.max(1, action.times ?? 1), 10);
         for (let i = 0; i < times; i++) {
-          if (Date.now() >= deadline) return;
+          if (Date.now() >= deadline) return refused;
           await page.evaluate('window.scrollTo(0, document.body.scrollHeight)');
           await page.waitForTimeout(left(500));
         }
@@ -109,11 +121,12 @@ export async function runActions(page: RenderPage, actions: BrowserAction[], ori
     // A click can navigate. If it left the origin, stop before running
     // anything else against a page we did not vet.
     try {
-      if (new URL(page.url()).origin !== origin) return;
+      if (new URL(page.url()).origin !== origin) return refused;
     } catch {
-      return;
+      return refused;
     }
   }
+  return refused;
 }
 
 /**
@@ -209,7 +222,8 @@ export function isSecurityRefusal(reason: string): boolean {
  * absent) or the render failed.
  *
  * Null is not always silent: a refusal on SECURITY grounds calls `onBlocked`,
- * because an active redirect attack must not look like a missing browser.
+ * because an active redirect attack must not look like a missing browser. A step
+ * the page refused (a password field) also calls it, and the page still renders.
  *
  * Returns HTML, with no extracted text, so the caller feeds it through the
  * SAME buildPage path as every other rung — one parser, one guard, one shape.
@@ -339,7 +353,10 @@ async function renderGuarded<T>(
     if (blockedHops.length > 0) throw new Error(`Render blocked a redirect hop — ${blockedHops[0]}`);
     // RENDER-REDIRECT-1: the browser followed the chain; check where it ended.
     await assertLandedSameSite(page.url(), url, dnsLookup);
-    if (actions.length > 0) await runActions(page, actions, new URL(url).origin);
+    if (actions.length > 0) {
+      // A refused step is reported through onBlocked, and the page is still captured without it.
+      for (const refusal of await runActions(page, actions, new URL(url).origin)) onBlocked?.(refusal);
+    }
     // Actions can navigate too, so the check repeats after they run.
     await assertLandedSameSite(page.url(), url, dnsLookup);
     if (blockedHops.length > 0) throw new Error(`Render blocked a redirect hop — ${blockedHops[0]}`);
