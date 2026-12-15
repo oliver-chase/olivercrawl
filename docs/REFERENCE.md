@@ -41,6 +41,18 @@ if (result.ok && !result.notModified && result.originMoved) {
 
 This is what a sold or parked domain looks like: the redirect is refused, a fallback follows it from its own IPs, and the new owner's content comes back under your URL. An off-domain redirect is routinely a real migration, so the crawl succeeds, reports the move and leaves the decision with you. An ordinary crawl has no `originMoved`.
 
+### A date filter in front of the listing
+
+`result.behindFilter` is present on a successful direct crawl when the page offers a date, month or year control. Its events may appear only after a choice is made, so an empty or partial calendar there is not a complete one. The page is still returned in full.
+
+```ts
+if (result.ok && !result.notModified && result.behindFilter) {
+  result.behindFilter.control;  // 'select' | 'input[type=date]' | 'input[type=month]' | 'input[type=week]'
+}
+```
+
+This package does not submit forms or pick dates. An ordinary crawl has no `behindFilter`.
+
 ### Both lanes
 
 ```ts

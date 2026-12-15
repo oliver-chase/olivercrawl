@@ -263,6 +263,13 @@ export type CrawlResult =
        * Absent on an ordinary crawl. Its presence IS the signal.
        */
       originMoved?: { refusal: string; servedBy: string };
+      /**
+       * DATE-FILTER-1: the page offers a date, month or year control, and its listings may be built only after a
+       * choice is made. An empty or partial calendar here is not a complete one.
+       *
+       * Advisory: the page is still returned in full. `control` names the kind of element found, never its values.
+       */
+      behindFilter?: { control: string };
     }
   | { ok: true; pages: []; notModified: true }
   | {

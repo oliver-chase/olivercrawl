@@ -13,6 +13,7 @@
 // docs/LANES.md is the rung table and the reasoning behind the order. Keep it
 // there: `freeFallbackLadder` below is the single definition of the
 // order, and a second copy in this header would drift from it.
+import * as cheerio from 'cheerio';
 import { classifyContentType, refineKindByUrl } from '../../core/content-kind.js';
 import { extractPdfText } from '../../fetch/pdf-extract.js';
 import { forgetWinningRung, shouldSkipDirectFetch } from '../../core/rung-memory.js';
@@ -80,6 +81,26 @@ function warnUnreadKeys(kind: 'option' | 'target', given: object, known: Record<
     WARNED_UNREAD_KEYS.add(id);
     console.warn(`[olivercrawl] ${kind} key "${key}" is not read by the crawler and is ignored. Check its spelling and where it sits.`);
   }
+}
+
+/** A control named for a date, month, year or calendar. Matched on name, id and aria-label only. */
+const DATE_CONTROL_NAME = /date|month|year|week|calendar/i;
+
+/**
+ * DATE-FILTER-1: the first control on the page that picks a date range, as its kind and never its values. A calendar
+ * behind one is built only after the choice, so the crawl would read it as empty or partial.
+ */
+function dateFilterControl(html: string): string | undefined {
+  const $ = cheerio.load(html);
+  const found = $('input[type=date], input[type=month], input[type=week], select').toArray().find((el) => {
+    const $el = $(el);
+    const type = ($el.attr('type') ?? '').toLowerCase();
+    if (type === 'date' || type === 'month' || type === 'week') return true;
+    return DATE_CONTROL_NAME.test(`${$el.attr('name') ?? ''} ${$el.attr('id') ?? ''} ${$el.attr('aria-label') ?? ''}`);
+  });
+  if (!found) return undefined;
+  const type = ($(found).attr('type') ?? '').toLowerCase();
+  return type ? `input[type=${type}]` : 'select';
 }
 
 /** Crawl a single URL with the own lane. */
@@ -322,5 +343,6 @@ export async function crawlWithOwnLane(
   }
 
   emitUsage(config, { lane: 'own', rung: 'fetch', kind: 'fetch', url, ok: true, latencyMs: Date.now() - started, costUsd: 0 });
-  return { ok: true, pages: [page] };
+  const control = dateFilterControl(html);
+  return control ? { ok: true, pages: [page], behindFilter: { control } } : { ok: true, pages: [page] };
 }

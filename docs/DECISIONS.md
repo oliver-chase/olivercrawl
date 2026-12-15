@@ -44,6 +44,7 @@ wrong the moment one changes.
 | `CRAWL-ROBOTS-1` | robots.txt was ported but never called. A governed crawler was only as governed as the caller's bookkeeping. | `lanes/own/robots-policy.ts` | `lanes/own-lane.test.ts` |
 | `CRAWL-UA-1` | Warn once when a User-Agent carries no contact. Operators block traffic they cannot ask about. | `core/config.ts` | `core/consumer-signals.test.ts` |
 | `CRAWL-UNCHANGED-1` | Hashes were computed and discarded. Comparing them is what makes re-crawls cheap for origins sending no ETag. | `crawl-site.ts` | `lanes/crawl-site.test.ts` |
+| `DATE-FILTER-1` | A calendar behind a date, month or year control is built only after a choice, so an empty or partial read is not a complete one. Advisory: the page is still returned in full. | `lanes/own/index.ts` | `lanes/thin-page.test.ts` |
 | `CRAWL-VALIDATE-1` | Conditional-GET headers go on the wire on every hop, so a real origin can answer 304. | `fetch/http-mechanics.ts` | `lanes/own-lane.test.ts` |
 | `CRAWL-VISION-1` | Rank images that plausibly carry the content. Finding them is free and ours; reading them is the caller's. | `core/types.ts` | `extract/content-images-and-diff.test.ts` |
 | `CRAWLSITE-AUTOROBOTS-1` | crawlSite checked eligibility before robots could resolve, so autoRobots did nothing for whole-site crawls. | `crawl-site.ts` | `lanes/crawlsite-autorobots.test.ts` |
