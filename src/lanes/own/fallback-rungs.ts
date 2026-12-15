@@ -44,7 +44,7 @@ async function archiveFallback(
     url,
     started,
     { rung: 'archive', kind: 'fetch', free: true, quarantineDetail: 'Archived capture tripped the prompt-injection guard.' },
-    { url, html: archived.html, contentType: 'text/html' },
+    { url, html: archived.html, contentType: 'text/html', bodyCapped: archived.truncated },
   );
 }
 
@@ -60,7 +60,7 @@ async function htmlRungResult(
   url: string,
   started: number,
   rung: HtmlRung,
-  input: { url: string; html: string; contentType: string; etag?: string | null; lastModified?: string | null },
+  input: { url: string; html: string; contentType: string; etag?: string | null; lastModified?: string | null; bodyCapped?: boolean },
 ): Promise<CrawlResult | null> {
   const page = await buildRungPage(config, options, {
     ...input,
@@ -255,6 +255,7 @@ async function proxyFallback(
       fail(`Unsupported content-type: ${contentType || 'unknown'}`);
       return null;
     }
+    const body = await readBodyCapped(response, config.limits.maxBodyBytes);
     const result = await htmlRungResult(
       config,
       options,
@@ -263,7 +264,8 @@ async function proxyFallback(
       { rung: 'proxy', kind: 'fetch', free: true, quarantineDetail: 'Content fetched through the proxy tripped the prompt-injection guard.' },
       {
         url: response.url || requestUrl.toString(),
-        html: await readBodyCapped(response, config.limits.maxBodyBytes),
+        html: body.text,
+        bodyCapped: body.truncated,
         contentType,
         etag: response.headers.get('etag'),
         lastModified: response.headers.get('last-modified'),
@@ -306,6 +308,7 @@ async function jinaFallback(
       lane: 'own',
       title: jina.title,
       bodySource: jina.text,
+      bodyCapped: jina.truncated,
     });
     if (isQuarantined(page)) return quarantined(config, url, started, 'Prompt-injection signals in fallback content.', page);
 

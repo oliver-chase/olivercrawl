@@ -30,7 +30,8 @@ describe('CRAWL-HARDEN-1 — the body cap bounds bytes', () => {
 
   test('a body larger than the cap is truncated to the cap', async () => {
     const cap = 100_000;
-    const text = await readBodyCapped(streamOf(1_000_000), cap);
+    const { text, truncated } = await readBodyCapped(streamOf(1_000_000), cap);
+    expect(truncated).toBe(true);
     expect(text.length).toBeLessThanOrEqual(cap);
     expect(text.length).toBeGreaterThan(0);
     // THE assertion that separates a byte cap from a character cap. Every
@@ -50,7 +51,8 @@ describe('CRAWL-HARDEN-1 — the body cap bounds bytes', () => {
   });
 
   test('a body under the cap is returned whole', async () => {
-    const text = await readBodyCapped(new Response('short body', { status: 200 }), 100_000);
+    const { text, truncated } = await readBodyCapped(new Response('short body', { status: 200 }), 100_000);
+    expect(truncated).toBe(false);
     expect(text).toBe('short body');
   });
 

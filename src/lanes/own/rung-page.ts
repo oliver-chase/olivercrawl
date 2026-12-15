@@ -21,6 +21,7 @@ export function buildRungPage(
     lastModified: string | null;
     baseHost: string;
     rung: string;
+    bodyCapped?: boolean;
   },
 ) {
   return buildPage({

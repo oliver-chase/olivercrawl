@@ -18,7 +18,7 @@ const WAYBACK_TIMEOUT_MS = 20_000;
 const WAYBACK_MAX_BYTES = 2_000_000;
 
 export type WaybackResult =
-  | { ok: true; html: string; capturedAt: string; snapshotUrl: string }
+  | { ok: true; html: string; capturedAt: string; snapshotUrl: string; truncated: boolean }
   | { ok: false; detail: string };
 
 /**
@@ -89,10 +89,10 @@ export async function fetchViaWayback(
     const snapshotRes = await doFetch(snapshotUrl, { signal });
     if (!snapshotRes.ok) return { ok: false, detail: `Archived capture returned ${snapshotRes.status}.` };
 
-    const html = await readBodyCapped(snapshotRes, WAYBACK_MAX_BYTES);
+    const { text: html, truncated } = await readBodyCapped(snapshotRes, WAYBACK_MAX_BYTES);
     if (!html.trim()) return { ok: false, detail: 'Archived capture was empty.' };
 
-    return { ok: true, html, capturedAt: capturedAt ?? timestamp, snapshotUrl };
+    return { ok: true, html, capturedAt: capturedAt ?? timestamp, snapshotUrl, truncated };
   } catch (error) {
     return { ok: false, detail: `Archive lookup failed: ${error instanceof Error ? error.message : String(error)}` };
   }

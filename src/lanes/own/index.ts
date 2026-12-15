@@ -173,19 +173,19 @@ export async function crawlWithOwnLane(
     return { ok: true, pages: [pdfPage] };
   }
 
-  const html = await readBodyCapped(response, config.limits.maxBodyBytes);
+  const { text: html, truncated: bodyCapped } = await readBodyCapped(response, config.limits.maxBodyBytes);
 
   // CRAWL-FEED-1: a data document (ICS, CSV, JSON, RSS/Atom) is delivered
   // verbatim, and parsing it into events or rows belongs to the caller. It
   // still passes the injection guard: a feed is untrusted remote text.
   if (contentKind !== 'html') {
-    const dataPage = await buildTextPage({ ...pageMeta, lane: 'own', maxTextChars, text: html, contentKind, bodySource: html });
+    const dataPage = await buildTextPage({ ...pageMeta, lane: 'own', maxTextChars, text: html, contentKind, bodySource: html, bodyCapped });
     if (isQuarantined(dataPage)) return quarantined(config, url, started, `Prompt-injection signals in ${contentKind} content.`, dataPage);
     if (!dataPage.text.trim()) return fail(`Empty ${contentKind} document`);
     emitUsage(config, { lane: 'own', rung: 'fetch', kind: 'fetch', url, ok: true, latencyMs: Date.now() - started, costUsd: 0 });
     return { ok: true, pages: [dataPage] };
   }
-  const page = await buildRungPage(config, options, { ...pageMeta, html, baseHost: requestUrl.hostname });
+  const page = await buildRungPage(config, options, { ...pageMeta, html, baseHost: requestUrl.hostname, bodyCapped });
 
   if (isQuarantined(page)) {
     const detail = 'Content tripped the prompt-injection guard and was quarantined.';

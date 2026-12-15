@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
+import { createCrawler } from '@/index';
 import { discoverSitemapUrls } from '@/fetch/sitemap-discovery';
 import { fetchViaJina } from '@/fetch/jina-fetch';
 import { safeFetch } from '@/fetch/safe-fetch';
@@ -24,6 +25,14 @@ describe('bounded reads', () => {
     await fetchViaJina('https://site.example.com/', { fetchImpl: (async () => endlessBody(counter)) as typeof fetch });
     // The 600 KB cap plus at most two 64 KB chunks.
     expect(counter.bytes).toBeLessThanOrEqual(600_000 + 131_072);
+  });
+
+  test('a page longer than the byte limit is marked truncated', async () => {
+    const body = `<html><head><title>Long</title></head><body><main><p>${'Venue listing. '.repeat(100)}</p></main></body></html>`;
+    globalThis.fetch = (async () => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } })) as typeof fetch;
+    const r = await createCrawler({ userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns, limits: { maxBodyBytes: 500 } }).crawl(target, 'https://site.example.com/x');
+    if (!r.ok || r.notModified) throw new Error('expected pages');
+    expect(r.pages[0]!.truncated).toBe(true);
   });
 });
 

@@ -167,7 +167,7 @@ export type CrawlPage = {
    * change how much you should trust a downstream extraction, and neither is
    * recoverable afterwards.
    *
-   * `truncated` means the text hit maxTextChars; nothing failed.
+   * `truncated` means the text hit maxTextChars or the body hit maxBodyBytes; nothing failed.
    */
   redactionCount: number;
   truncated: boolean;

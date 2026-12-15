@@ -7,7 +7,7 @@ How each feature behaves past the basics. The [README](../README.md) covers inst
 ```ts
 if (result.ok && !result.notModified) {
   const page = result.pages[0]!;
-  page.truncated;       // text or markdown hit maxTextChars, so the tail was never seen
+  page.truncated;       // text or markdown hit maxTextChars, or the body hit maxBodyBytes, so the tail was never seen
   page.redactionCount;  // above 0 when an injection pattern was found and masked
 }
 ```

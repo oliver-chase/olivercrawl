@@ -154,7 +154,7 @@ export async function evaluateRobotsForUrl(
         crawlDelayMs: null,
       };
     }
-    body = await readBodyCapped(res, ROBOTS_MAX_BYTES);
+    body = (await readBodyCapped(res, ROBOTS_MAX_BYTES)).text;
   } catch {
     return { policy: 'unknown', reason: 'robots.txt fetch failed or timed out (the site may be blocking the crawler)', crawlDelayMs: null };
   }

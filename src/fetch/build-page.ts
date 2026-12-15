@@ -76,6 +76,8 @@ export async function buildPage(input: {
   includeHtml: boolean;
   maxLinks: number;
   maxOutboundHosts: number;
+  /** The body passed the byte cap, so the tail was never read. */
+  bodyCapped?: boolean;
 }): Promise<CrawlPage | QuarantineEvidence> {
   // CRAWL-PERF-1: one parse per page. JSON-LD is read from this tree before
   // the script tags are stripped for text, so no script tag is parsed again.
@@ -187,7 +189,7 @@ export async function buildPage(input: {
     extractorVersion: EXTRACTOR_VERSION,
     // Both fields, because `markdown` is capped independently and is the field consumers feed a model.
     redactionCount: sanitized.redactionCount + sanitizedMarkdown.redactionCount,
-    truncated: sanitized.truncated || sanitizedMarkdown.truncated,
+    truncated: sanitized.truncated || sanitizedMarkdown.truncated || (input.bodyCapped ?? false),
     structuredData: summarizeStructuredData(jsonLd),
     title,
     ...(input.includeHtml ? { html: input.html } : {}),
@@ -236,6 +238,7 @@ export async function buildTextPage(input: {
   lastModified?: string | null;
   /** Hash source when the delivered text is not what arrived on the wire. */
   bodySource?: string;
+  bodyCapped?: boolean;
   /**
    * Set only when the rung's text already is markdown, as the vendor rungs' is: it then fills both fields.
    * Jina's prose merely looks markdown-ish, so it leaves `markdown` empty and claims no structure it did not derive.
@@ -257,7 +260,7 @@ export async function buildTextPage(input: {
     extractorVersion: EXTRACTOR_VERSION,
     // GUARD-TELEMETRY-1: the guard may have redacted or capped the text, and the page says so.
     redactionCount: sanitized.redactionCount,
-    truncated: sanitized.truncated,
+    truncated: sanitized.truncated || (input.bodyCapped ?? false),
     structuredData: summarizeStructuredData([]),
     // A title the rung reports passes the guard like the HTML title, and a title that trips it is dropped.
     title: guardedTitle(input.title),

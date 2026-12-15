@@ -107,7 +107,7 @@ export async function discoverPaginatedUrls(
         ...(opts?.dnsLookup ? { dnsLookup: opts.dnsLookup } : {}),
       });
       if (!res || !res.ok) break;
-      const html = await readBodyCapped(res, MAX_HTML_BYTES).catch(() => '');
+      const html = await readBodyCapped(res, MAX_HTML_BYTES).then((body) => body.text).catch(() => '');
       const nextUrl = findNextPageUrl(html, currentUrl);
       // A next link is page content, so it may not lead off the seed's site.
       if (!nextUrl || visited.has(nextUrl) || !hostsMatchAllowingWww(new URL(nextUrl).hostname, new URL(seedUrl).hostname)) break;

@@ -24,6 +24,7 @@ Version 0.18.0 arrived in one commit, followed by safety fixes, shared test fixt
 | Fetch ladder | Fetch directly, then render, proxy, reader or archive | `src/fetch/`, `src/lanes/own/` | `tests/fetch/`, `tests/lanes/` |
 | Paid lane and search | Use a vendor or search provider when asked | `src/lanes/vendor/`, `src/search/`, `src/search-site.ts`, `src/search-and-crawl.ts` | `tests/search/`, `tests/lanes/` |
 | Site crawl | Crawl a site and resume it later | `src/crawl-site.ts`, `src/crawl-session.ts`, `src/crawl-store.ts`, `src/crawl-page.ts` | `tests/lanes/` |
+| Bounded reads | Read a response body up to its byte cap, marking it cut when it passes, and follow redirects one validated hop at a time | `src/fetch/http-mechanics.ts` | `tests/fetch/bounded-reads.test.ts` |
 | Discovery | Find the URLs of a site | `src/map-site.ts`, `src/crawl-seeds.ts`, `src/fetch/sitemap-discovery.ts` | `tests/lanes/map-site.test.ts`, `tests/fetch/` |
 | Extraction and guard | Turn pages into Markdown and screen injected instructions | `src/extract/`, `src/guard/` | `tests/extract/`, `tests/guard/`, `tests/accuracy/` |
 | Documents | Say what the library promises | `README.md`, `docs/`, `.gitignore` | `scripts/check-decisions.mjs`, `tests/readme-snippet.test.ts` |

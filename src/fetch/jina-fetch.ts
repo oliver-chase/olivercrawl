@@ -22,7 +22,7 @@ const JINA_MAX_BYTES = 600_000;
 import { assertPublicHost } from './host-policy.js';
 import { dropBody, readBodyCapped } from './http-mechanics.js';
 
-export type JinaFetchResult = { title: string | null; text: string };
+export type JinaFetchResult = { title: string | null; text: string; truncated: boolean };
 
 // The only host this module contacts is the reader endpoint, but the target URL is handed to a
 // third-party service, so it must be a public https URL. A private name or address literal is refused
@@ -61,8 +61,8 @@ export async function fetchViaJina(
       dropBody(res);
       return null;
     }
-    const body = await readBodyCapped(res, JINA_MAX_BYTES);
-    return parseJinaResponse(body);
+    const { text: body, truncated } = await readBodyCapped(res, JINA_MAX_BYTES);
+    return parseJinaResponse(body, truncated);
   } catch {
     return null;
   }
@@ -71,7 +71,7 @@ export async function fetchViaJina(
 // Jina prefixes its output with `Title:` / `URL Source:` / `Markdown Content:`
 // lines. Split the title off and treat a Jina-reported upstream error
 // ("Warning: Target URL returned error 404") as no content. Exported for tests.
-export function parseJinaResponse(body: string): JinaFetchResult | null {
+export function parseJinaResponse(body: string, truncated = false): JinaFetchResult | null {
   const titleMatch = body.match(/^Title:\s*(.+)$/m);
   const title = titleMatch?.[1]?.trim() ?? null;
 
@@ -87,5 +87,5 @@ export function parseJinaResponse(body: string): JinaFetchResult | null {
   // a source to a dead fallback.
   if (content.replace(/\s+/g, ' ').trim().length < 200) return null;
 
-  return { title, text: content };
+  return { title, text: content, truncated };
 }

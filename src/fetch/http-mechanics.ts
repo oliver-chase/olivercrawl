@@ -34,16 +34,17 @@ export function parseRetryAfter(value: string | null): number | undefined {
  * extracting from. The cap itself is the point: `response.text()` reads
  * EVERYTHING before returning, so an endless body from a hostile or
  * misconfigured origin ties up memory until the process dies. The sanitiser's
- * char cap protects the LLM; this protects the crawler.
+ * char cap protects the LLM; this protects the crawler. `truncated` is true when the
+ * body passed the cap, so the page built from it says its tail is missing.
  */
-export async function readBodyCapped(response: Response, maxBytes: number): Promise<string> {
+export async function readBodyCapped(response: Response, maxBytes: number): Promise<{ text: string; truncated: boolean }> {
   // Runtime without streaming bodies: an announced oversize is refused without buffering it.
   const announced = Number(response.headers.get('content-length') || 0);
   if (!response.body && announced > maxBytes) throw new Error(`Response too large: content-length ${announced} > ${maxBytes}`);
-  const { bytes } = await readBytesPrefix(response, maxBytes);
+  const { bytes, capped } = await readBytesPrefix(response, maxBytes);
   // Decode with the origin's declared charset; core/charset.ts explains why
   // assuming UTF-8 corrupts data silently.
-  return decodeBody(bytes, response.headers.get('content-type'));
+  return { text: decodeBody(bytes, response.headers.get('content-type')), truncated: capped };
 }
 
 /**
