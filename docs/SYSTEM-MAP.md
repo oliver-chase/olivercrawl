@@ -1,0 +1,40 @@
+# olivercrawl system map
+
+## Purpose
+
+A TypeScript library that crawls sites repeatedly, safely and cheaply and returns page content as Markdown.
+
+## Journeys
+
+- Crawl a site or page and get Markdown: `src/crawl-site.ts`, `src/index.ts`
+- Refuse unsafe destinations: `src/fetch/host-policy.ts`, `src/guard/`
+- Detect unchanged pages: `src/fetch/cheap-change-probe.ts`
+- Fall back through render, proxy and reader: `src/lanes/`
+- Check a change before commit: `scripts/validate.sh`, `tests/`
+
+## History
+
+Version 0.18.0 arrived in one commit, followed by safety fixes, shared test fixtures and a cut back to crawling only. `docs/DECISIONS.md`, the README and `src/crawl-site.ts` changed most.
+
+## Jobs
+
+| Job | What it does | Places | Guarded by |
+|---|---|---|---|
+| Policy | Refuse unsafe destinations and respect robots | `src/fetch/host-policy.ts`, `src/fetch/safe-fetch.ts`, `src/fetch/robots-check.ts`, `src/core/url-safety.ts`, `src/core/net-address.ts` | `tests/fetch/` |
+| Fetch ladder | Fetch directly, then render, proxy, reader or archive | `src/fetch/`, `src/lanes/own/` | `tests/fetch/`, `tests/lanes/` |
+| Paid lane and search | Use a vendor or search provider when asked | `src/lanes/vendor/`, `src/search/`, `src/search-site.ts`, `src/search-and-crawl.ts` | `tests/search/`, `tests/lanes/` |
+| Site crawl | Crawl a site and resume it later | `src/crawl-site.ts`, `src/crawl-session.ts`, `src/crawl-store.ts`, `src/crawl-page.ts` | `tests/lanes/` |
+| Discovery | Find the URLs of a site | `src/map-site.ts`, `src/crawl-seeds.ts`, `src/fetch/sitemap-discovery.ts` | `tests/lanes/map-site.test.ts`, `tests/fetch/` |
+| Extraction and guard | Turn pages into Markdown and screen injected instructions | `src/extract/`, `src/guard/` | `tests/extract/`, `tests/guard/`, `tests/accuracy/` |
+| Documents | Say what the library promises | `README.md`, `docs/`, `.gitignore` | `scripts/check-decisions.mjs`, `tests/readme-snippet.test.ts` |
+| Repo gates | Validate and gate commits and releases | `.githooks/`, `scripts/`, `.github/workflows/check.yml` | `tests/repo/`, `tests/import-check.test.ts` |
+
+## Architecture
+
+**Sound.** Every fetch passes one policy gate, the lanes are separate from the crawl, and behavior is covered by tests per area.
+
+**Wrong.** A crawl that resumes from a store can fetch nothing and loses stored validators, which defeats repeat crawling. Several documents promise behavior the code does not have. The commit hooks are behind the framework's current safety checks, and copied tooling that nothing runs adds several hundred lines of upkeep.
+
+**Missing.** A two-run test of a stored crawl that hit its page limit, and one where a page fails on the second run.
+
+**Redesign.** Keep the layout. Resume and validator storage stay in the session and crawl files, each with its test in `tests/lanes/`. Unused scripts go.
