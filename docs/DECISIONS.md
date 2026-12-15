@@ -1,8 +1,8 @@
 # Decision records
 
 Every `ID-N` referenced in the source has an entry here. `scripts/check-decisions.mjs`
-fails the build if a decision in the code is missing from this file, if an entry
-here describes code that no longer exists, or if a test invents an ID.
+fails the build if a decision in the code is missing from this file, or if an entry
+here describes code that no longer exists.
 
 **Why this file exists.** Comments are a large share of `src/` (`npm run check:comments` prints the density),
 and most of them explain a decision by naming the defect it prevents. That is

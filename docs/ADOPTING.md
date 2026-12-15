@@ -64,7 +64,7 @@ const run = await crawlSite(crawler, toCrawlTarget(row), {
 });
 ```
 
-To find pages without hardcoding paths, `mapSite(crawler, target)` reads the sitemap, the homepage links and any feeds the homepage declares, with one page body fetched. Check `map.feeds` first, since a site's own data feed is usually more accurate than the page that renders it.
+To find pages without hardcoding paths, `mapSite(crawler, target)` reads the sitemap, the homepage links and any feeds the homepage links to, with one page body fetched. Check `map.feeds` first, since a site's own data feed is usually more accurate than the page that renders it.
 
 ## The re-crawl loop
 

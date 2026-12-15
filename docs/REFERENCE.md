@@ -51,7 +51,7 @@ The free lane runs first, and a paid vendor runs only when it cannot reach the p
 
 ## Crawling a site
 
-A `crawlSite` result lists `pages`, `notModified` (304 answers, never failures), `failures` (per URL, so one bad page never sinks the run) and `truncated` (it stopped at `maxPages` with URLs still queued).
+A `crawlSite` result lists `pages`, `notModified` (304 answers, never failures), `failures` (per URL, so one bad page never sinks the run) and `truncated` (it stopped at `maxPages` or `maxDurationMs` with URLs still queued).
 
 ### Cheap re-crawls
 
@@ -246,7 +246,7 @@ const run = await crawlSite(crawler, target, { useSitemap: true, maxPages: 50 })
 const seeds = await crawler.discoverSeeds(target, 100);
 ```
 
-Reads `/sitemap.xml` (following index files one level), filtered to same-site https URLs — a sitemap is origin-controlled content and gets no more trust than a page's own links. No sitemap falls back to `baseUrl`.
+Reads `/sitemap.xml` (following index files one level), filtered to same-site https URLs — a sitemap is origin-controlled content and gets no more trust than a page's own links. With no `/sitemap.xml`, it reads the `Sitemap:` lines in robots.txt. With none of those either, it falls back to `baseUrl`.
 
 ### Non-HTML documents
 

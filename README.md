@@ -51,10 +51,10 @@ Most pages answer a normal request, so the crawler starts there and moves to mor
 2. **Render it in a browser.** Some sites return a shell whose content appears after JavaScript runs. With `localRender: true` the page renders in local Chromium. Install it once with `npm install playwright` and `npx playwright install chromium`
 3. **Retry through your own proxy.** Set `proxyFetch` to a `fetch` that routes through a proxy you run, and a blocked page is retried there before any third party sees it. A target that carries credentials never uses it
 4. **Retry through Jina Reader.** Jina requests the page from its own servers and returns text, which gets past sites that reject automated clients. It is a third-party service, and it never sees a target that carries credentials
-5. **Call a paid API.** Firecrawl and Apify handle sites that defeat the earlier methods
-6. **Read the archived copy.** The Internet Archive may hold a copy when every live method fails
+5. **Read the archived copy.** The Internet Archive may hold a copy when every free method fails
+6. **Call a paid API.** Firecrawl and Apify handle sites that defeat the earlier methods
 
-Steps 1 to 3 run on your machine or your own proxy. Step 4 uses a free public service. Paid APIs are opt-in with `lanes: ['own', 'vendor']`, and an API key alone never triggers a paid request. The archive step is off unless you set `useArchiveFallback: true`, and it runs only for a target whose robots posture is explicitly `allow`.
+Steps 1 to 3 run on your machine or your own proxy. Step 4 uses a free public service. The archive step is off unless you set `useArchiveFallback: true`, and it runs only for a target whose robots posture is explicitly `allow`. Paid APIs are opt-in with `lanes: ['own', 'vendor']`, and an API key alone never triggers a paid request.
 
 The cheaper methods go first because a `403` usually means the site spotted automated traffic, and a local browser clears many of those blocks without an external cost. The crawler also remembers for 30 minutes which method worked for each host, so the next request starts there. [LANES](docs/LANES.md) lists every rung in order.
 
@@ -144,7 +144,7 @@ Crawling is polite. Requests go out one at a time per host, `Crawl-delay` and `R
 
 `onProgress` emits a serializable snapshot after each page, and passing it back as `resumeFrom` continues an interrupted crawl.
 
-`mapSite` finds a site's URLs from its sitemap, declared feeds and homepage links with one read of each. `searchSite` submits a query to the site's own search form, which is free and can find pages that no link or sitemap exposes.
+`mapSite` finds a site's URLs from its sitemap, feeds the homepage links to and its homepage links with one read of each. `searchSite` submits a query to the site's own search form, which is free and can find pages that no link or sitemap exposes.
 
 ## Beyond HTML
 
@@ -154,7 +154,7 @@ Images, video and other binaries are refused. PDFs are read when the optional `u
 
 ## Search
 
-Fetching a known URL needs no provider. Finding URLs needs one, and search providers charge per query, so `crawler.search()` requires a key. `searchAndCrawl(crawler, query)` searches and crawls the results. Results pass through the same hostname checks as every other URL, since a provider can return sites you have not vetted. [API](docs/API.md#search) shows the result shape and how results are filtered.
+Fetching a known URL needs no provider. Finding URLs needs one, and search providers charge per query, so `crawler.search()` requires a key. `searchAndCrawl(crawler, query)` searches and crawls the results. Results pass through the same hostname checks as every other URL, since a provider can return sites you have not vetted, and each result is skipped as `blocked` unless the crawler has `autoRobots: true`. [API](docs/API.md#search) shows the result shape and how results are filtered.
 
 ## Configuration
 

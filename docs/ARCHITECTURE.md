@@ -134,22 +134,4 @@ Site crawls run breadth-first; [LANES](LANES.md) says why.
 
 ## Making repeat crawls cheap
 
-Two mechanisms, because origins differ:
-
-```mermaid
-flowchart TB
-    RC(["re-crawl a known page"]) --> V{"stored validators?"}
-    V -->|"ETag / Last-Modified"| CG["conditional GET"]
-    CG --> R{"origin says?"}
-    R -->|304| FREE(["nothing fetched<br/>→ notModified"])
-    R -->|200| HASH
-    V -->|"none — most small sites"| HASH["compare content hash"]
-    HASH --> SAME{"identical?"}
-    SAME -->|yes| SKIP(["fetched, but<br/>→ unchanged<br/>skip re-processing"])
-    SAME -->|no| WORK(["real change<br/>→ process it"])
-
-    style FREE fill:#e8f5e9
-    style SKIP fill:#e8f5e9
-```
-
 [LANES](LANES.md#making-re-crawls-cheap) explains the two hashes and when each applies.
