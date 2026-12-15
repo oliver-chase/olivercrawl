@@ -17,3 +17,9 @@ const crawler = createCrawler({ userAgent: 'InstallCheck/1.0 (+https://example.c
 if (typeof crawler.crawl !== 'function') throw new Error('crawl is missing');
 console.log('install check passed');
 "
+# A CommonJS application gets the same package through the require condition.
+node -e "
+const { createCrawler } = require('@oliver/crawl-core');
+if (typeof createCrawler({ userAgent: 'RequireCheck/1.0 (+https://example.com/bot)' }).crawl !== 'function') throw new Error('crawl is missing from require');
+console.log('require check passed');
+"

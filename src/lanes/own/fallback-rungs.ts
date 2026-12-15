@@ -7,7 +7,7 @@ import { classifyContentType } from '../../core/content-kind.js';
 import { looksLikeBlockPage } from '../../core/block-page.js';
 import { isQuarantined, buildTextPage } from '../../fetch/build-page.js';
 import { buildRungPage, quarantined } from './rung-page.js';
-import { readBodyCapped, fetchFollowingSafeRedirects } from '../../fetch/http-mechanics.js';
+import { dropBody, readBodyCapped, fetchFollowingSafeRedirects } from '../../fetch/http-mechanics.js';
 import { fetchViaWayback } from '../../fetch/wayback-fetch.js';
 import { fetchViaJina } from '../../fetch/jina-fetch.js';
 import { renderServiceFrom, renderViaService } from '../../fetch/browser-render.js';
@@ -17,6 +17,17 @@ import type { ResolvedConfig } from '../../core/config.js';
 import type { CrawlOptions, CrawlResult, CrawlTarget } from '../../core/types.js';
 import { withOriginMoved } from './origin-moved.js';
 import { hasCredentials } from './target-headers.js';
+
+/**
+ * Query parameters that carry a credential, matched by name. A value is not inspected.
+ * shortcut: names only, so a token under an unlisted name still goes out; upgrade when such a name appears.
+ */
+const CREDENTIAL_PARAMS = new Set(['token', 'access_token', 'api_key', 'api-key', 'apikey', 'key', 'secret', 'password', 'auth', 'signature', 'sig', 'session', 'sid']);
+
+/** Does the address's query string carry a credential, so that a third party must not receive it? (#158) */
+function queryCarriesCredential(url: string): boolean {
+  return [...new URL(url).searchParams.keys()].some((name) => CREDENTIAL_PARAMS.has(name.toLowerCase()));
+}
 
 /**
  * WAYBACK-RUNG-1: the archive rung, gated hard.
@@ -31,7 +42,8 @@ async function archiveFallback(
   options: CrawlOptions,
   started: number,
 ): Promise<CrawlResult | null> {
-  if (!config.useArchiveFallback) return null;
+  // The archive lookup sends the address to a third party, so an address with a credential in its query stays home.
+  if (!config.useArchiveFallback || queryCarriesCredential(url)) return null;
   // approveCrawlPolicy has already refused disallow and unknown, and freeFallbackLadder stops a
   // credentialed target before it reaches here, so this rung sees only permitted public targets.
   const archived = await fetchViaWayback(url, {
@@ -247,6 +259,7 @@ async function proxyFallback(
       config.proxyFetch,
     );
     if (!response.ok) {
+      dropBody(response);
       fail(`HTTP ${response.status}`);
       return null;
     }
@@ -288,6 +301,15 @@ async function jinaFallback(
   started: number,
   priorDetail: string,
 ): Promise<CrawlResult> {
+  // #158: the reader is a third party that fetches the address itself, so a token in its query is never sent to it.
+  if (queryCarriesCredential(url)) {
+    return {
+      ok: false,
+      reason: 'unreachable',
+      detail: `${priorDetail} (Jina rung skipped: the URL's query carries a credential and must not be sent to a third-party service.)`,
+      lane: 'own',
+    };
+  }
   try {
     const jina = await fetchViaJina(url, {
       ...(config.jinaEndpoint ? { endpoint: config.jinaEndpoint } : {}),

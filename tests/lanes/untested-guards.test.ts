@@ -63,3 +63,21 @@ describe('CRAWL-HARDEN-1 — the body cap bounds bytes', () => {
     await expect(readBodyCapped(res, 1000)).rejects.toThrow(/too large/i);
   });
 });
+
+describe('#158 — a query credential never reaches a third-party service', () => {
+  test('when the direct fetch fails, neither Jina nor the archive receives the address', async () => {
+    const seen: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      seen.push(String(input));
+      return new Response('Forbidden', { status: 403 });
+    }) as typeof fetch;
+
+    const crawler = createCrawler({ userAgent: 'T/1', dnsLookup: publicDns, useArchiveFallback: true });
+    const result = await crawler.crawl(target, 'https://site.example.com/feed?token=private-key-value');
+
+    expect(result.ok).toBe(false);
+    // The direct fetch ran with the address, so the empty third-party list below is the guard at work.
+    expect(seen.some((u) => u.includes('site.example.com/feed?token=private-key-value'))).toBe(true);
+    expect(seen.filter((u) => u.includes('r.jina.ai') || u.includes('web.archive.org'))).toEqual([]);
+  });
+});

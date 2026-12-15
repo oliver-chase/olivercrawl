@@ -14,7 +14,7 @@ Downloading HTML is easy. The problems start when a crawl runs every hour.
 npm install github:oliver-chase/olivercrawl#v0.20.0
 ```
 
-Pin a tag and leave off the `^`. The package needs Node 20 or later, is ESM-only, and builds on install. Serverless Node runtimes work, without local browser rendering. A runtime without Node built-ins, such as a bare edge worker, cannot load it, because the connection pool needs `undici` and `node:dns`.
+Pin a tag and leave off the `^`. The package needs Node 20 or later, loads with `import` or `require`, and builds on install. Serverless Node runtimes work, without local browser rendering. A runtime without Node built-ins, such as a bare edge worker, cannot load it, because the connection pool needs `undici` and `node:dns`.
 
 ## First crawl
 
@@ -43,6 +43,19 @@ Three details in that snippet matter:
 
 No API key, account or configuration file is needed. Pages are fetched from your own machine, so the default path costs bandwidth only.
 
+## Command line
+
+No code is needed. After `npm install -g github:oliver-chase/olivercrawl#v0.20.0`, or `npx` from a checkout after `npm run build`:
+
+```bash
+olivercrawl scrape https://example.com/            # one page as Markdown
+olivercrawl crawl https://example.com/ --max-pages 20
+olivercrawl map https://example.com/ --max-urls 100
+olivercrawl search "riverside concerts"            # needs OLIVERCRAWL_SEARXNG_URL or a paid key
+```
+
+The command reads each site's robots.txt, as `autoRobots` does, and takes its other settings from the same environment variables as `configFromEnv`. A page it cannot read prints its reason to stderr and exits 1, and a bad command line exits 2.
+
 ## How a page is fetched
 
 Most pages answer a normal request, so the crawler starts there and moves to more capable methods only when needed:
@@ -56,7 +69,7 @@ Most pages answer a normal request, so the crawler starts there and moves to mor
 
 Steps 1 to 3 run on your machine or your own proxy. Step 4 uses a free public service. The archive step is off unless you set `useArchiveFallback: true`, and it runs only for a target whose robots posture is explicitly `allow`. Paid APIs are opt-in with `lanes: ['own', 'vendor']`, and an API key alone never triggers a paid request.
 
-The cheaper methods go first because a `403` usually means the site spotted automated traffic, and a local browser clears many of those blocks without an external cost. The crawler also remembers for 30 minutes which method worked for each host, so the next request starts there. [LANES](docs/LANES.md) lists every rung in order.
+The cheaper methods go first because a `5xx` or a block page often means a wall that a local browser clears without an external cost. A `401`, `403`, `429` or `451` is a refusal: no other method is tried, and the host is left alone for 15 minutes, or longer when `Retry-After` asks. The crawler also remembers for 30 minutes which method worked for each host, so the next request starts there. [LANES](docs/LANES.md) lists every rung in order.
 
 ## What comes back
 
@@ -134,9 +147,10 @@ const run = await crawlSite(
 
 | Option | What it reaches |
 | --- | --- |
-| `followLinks` | Same-site pages reachable through links, up to `maxDepth` |
+| `followLinks` | Same-site pages reachable through links, up to `maxDepth`; deeper links set `run.incomplete` |
 | `useSitemap` | URLs listed in `/sitemap.xml` |
 | `followPagination` | Pages reached through "next page" links |
+| `wholeListing` | Every next page of a listing (next links, month arrows until three months add no events, page numbers, load-more links; a script-only load-more is reported as a failure) and the pages its main content links to, not menu links; `maxPages` 200 |
 
 With none enabled, one URL produces one page.
 
@@ -154,7 +168,26 @@ Images, video and other binaries are refused. PDFs are read when the optional `u
 
 ## Search
 
-Fetching a known URL needs no provider. Finding URLs needs one, and search providers charge per query, so `crawler.search()` requires a key. `searchAndCrawl(crawler, query)` searches and crawls the results. Results pass through the same hostname checks as every other URL, since a provider can return sites you have not vetted, and each result is skipped as `blocked` unless the crawler has `autoRobots: true`. [API](docs/API.md#search) shows the result shape and how results are filtered.
+Fetching a known URL needs no provider. Finding URLs needs one. The free choice is a [SearXNG](https://github.com/searxng/searxng) server you run: set `OLIVERCRAWL_SEARXNG_URL` and `crawler.search()` tries it first, with no key and no budget check. Paid providers (Serper, then Tavily) are tried after it when their keys are set. With none configured, `crawler.search()` returns `no_provider_configured`, and its detail names `OLIVERCRAWL_SEARXNG_URL` first.
+
+To run a SearXNG server with Docker:
+
+```bash
+docker run -d --name searxng -p 8080:8080 -v "$PWD/searxng:/etc/searxng" searxng/searxng
+```
+
+Start it once so it writes `searxng/settings.yml`, then add `json` to `search.formats` in that file:
+
+```yaml
+search:
+  formats:
+    - html
+    - json
+```
+
+Run `docker restart searxng`, then set `OLIVERCRAWL_SEARXNG_URL=http://localhost:8080`. A server with JSON output off answers 403, and the search result's `detail` says so. Public search engines may rate-limit or block a server that sends many queries, so a free search can come back empty or fail; a paid key is the fallback.
+
+`searchAndCrawl(crawler, query)` searches and crawls the results. Results pass through the same hostname checks as every other URL, since a provider can return sites you have not vetted, and each result is skipped as `blocked` unless the crawler has `autoRobots: true`. [API](docs/API.md#search) shows the result shape and how results are filtered.
 
 ## Configuration
 

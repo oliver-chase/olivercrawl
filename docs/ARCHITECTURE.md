@@ -28,8 +28,8 @@ flowchart TB
             AP["Apify"]
         end
 
-        subgraph S["SEARCH — paid · opt-in"]
-            SP["Serper → Tavily"]
+        subgraph S["SEARCH — free or paid · opt-in"]
+            SP["SearXNG → Serper → Tavily"]
         end
     end
 

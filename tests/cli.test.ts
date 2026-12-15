@@ -1,0 +1,74 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { main } from '@/cli';
+import { htmlPage } from './helpers';
+
+// A command that exits 0 on failure hides it, so each exit status is pinned.
+
+const run = async (argv: string[], env: Record<string, string | undefined> = {}) => {
+  const io = { out: vi.fn(), err: vi.fn(), env };
+  return { code: await main(argv, io), out: io.out.mock.calls.join('\n'), err: io.err.mock.calls.join('\n') };
+};
+
+const stubNetwork = (page: (url: string) => Response) => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('dns-query')) {
+      return new Response(JSON.stringify({ Status: 0, Answer: [{ type: 1, data: '93.184.216.34' }] }), { status: 200 });
+    }
+    return page(url);
+  }) as typeof fetch;
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+test('scrape prints the page as Markdown and exits 0', async () => {
+  stubNetwork((url) =>
+    url.endsWith('/robots.txt') ? new Response('User-agent: *\nAllow: /', { status: 200 }) : htmlPage('<p>Cli page body text for the reader.</p>'),
+  );
+  const { code, out } = await run(['scrape', 'https://example.com/']);
+  expect(code).toBe(0);
+  expect(out).toContain('Cli page body text');
+});
+
+test('scrape of a page robots.txt refuses prints the reason and exits 1', async () => {
+  stubNetwork((url) =>
+    url.endsWith('/robots.txt') ? new Response('User-agent: *\nDisallow: /', { status: 200 }) : htmlPage('<p>never read</p>'),
+  );
+  const { code, out, err } = await run(['scrape', 'https://example.com/']);
+  expect(code).toBe(1);
+  expect(out).toBe('');
+  expect(err).toContain('blocked');
+});
+
+test('scrape of a private address is refused with exit 1', async () => {
+  const { code, err } = await run(['scrape', 'http://169.254.169.254/latest/meta-data']);
+  expect(code).toBe(1);
+  expect(err).not.toBe('');
+});
+
+test('search with nothing configured says what to set and exits 1', async () => {
+  const { code, err } = await run(['search', 'concerts']);
+  expect(code).toBe(1);
+  expect(err).toContain('OLIVERCRAWL_SEARXNG_URL');
+});
+
+test('map lists the site URLs and crawl prints its pages', async () => {
+  stubNetwork((url) => {
+    if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nAllow: /', { status: 200 });
+    if (url.endsWith('/sitemap.xml'))
+      return new Response('<urlset><url><loc>https://example.com/a</loc></url></urlset>', { status: 200, headers: { 'content-type': 'application/xml' } });
+    return htmlPage('<p>Site page text for the crawl.</p>');
+  });
+  const map = await run(['map', 'https://example.com/']);
+  expect(map.code).toBe(0);
+  expect(map.out).toContain('https://example.com/a');
+  const crawl = await run(['crawl', 'https://example.com/', '--max-pages', '2']);
+  expect(crawl.code).toBe(0);
+  expect(crawl.out).toContain('Site page text');
+});
+
+test('an unknown command prints usage and exits 2', async () => {
+  const { code, err } = await run(['frobnicate']);
+  expect(code).toBe(2);
+  expect(err).toContain('Usage');
+});

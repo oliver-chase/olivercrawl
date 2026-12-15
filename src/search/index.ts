@@ -6,15 +6,15 @@
 // reporting, but nothing else — a search provider has no target, no same-site
 // rule, no robots posture, and no page to guard.
 //
-// Every provider is paid, so unlike the own crawl lane there is no free rung
-// here: no key means no search, reported honestly, with no silent
-// empty result (a caller cannot tell "found nothing" from "never ran"
-// unless we say which).
+// SearXNG is the free rung: a metasearch server the owner runs, so its calls
+// skip the budget check. Serper and Tavily are paid and need a key. With
+// nothing configured, search reports why, with no silent empty result (a
+// caller cannot tell "found nothing" from "never ran" unless we say which).
 //
 // Providers are tried IN ORDER until one returns results — the same
-// degrade-gracefully contract as the vendor crawl lane. Serper is the default
-// first rung because it costs less per call than Tavily and returns Google
-// results, which is usually what a corroboration query wants.
+// degrade-gracefully contract as the vendor crawl lane. SearXNG goes first
+// when configured because it costs nothing; Serper is next because it costs
+// less per call than Tavily and returns Google results.
 
 import type { ResolvedConfig } from '../core/config.js';
 import { emitUsage } from '../core/usage.js';
@@ -45,7 +45,7 @@ const SERPER_URL = 'https://google.serper.dev/search';
 const SEARCH_TIMEOUT_MS = 10_000;
 const MAX_SNIPPET_CHARS = 300;
 
-export const DEFAULT_SEARCH_PROVIDER_ORDER = ['serper', 'tavily'];
+export const DEFAULT_SEARCH_PROVIDER_ORDER = ['searxng', 'serper', 'tavily'];
 
 export type SearchOptions = {
   maxResults?: number;
@@ -66,6 +66,8 @@ function normaliseSiteOperand(site: string): string {
 
 type SearchProvider = {
   name: string;
+  /** Free calls skip the budget check. */
+  free?: true;
   isConfigured: (config: ResolvedConfig) => boolean;
   run: (query: string, maxResults: number, config: ResolvedConfig) => Promise<SearchResult[]>;
 };
@@ -151,7 +153,32 @@ const serper: SearchProvider = {
   },
 };
 
-const PROVIDERS: Record<string, SearchProvider> = { tavily, serper };
+// A SearXNG server the owner runs. Its results are as untrusted as any
+// provider's, so they go through normalizeResults like the rest. The server URL
+// is the owner's own config, not provider output, so it is not URL-checked
+// (a server on localhost is the normal case).
+const searxng: SearchProvider = {
+  name: 'searxng',
+  free: true,
+  isConfigured: (config) => Boolean(config.searxngUrl),
+  async run(query, maxResults, config) {
+    const url = new URL(`${config.searxngUrl!.replace(/\/+$/, '')}/search`);
+    url.searchParams.set('q', query);
+    url.searchParams.set('format', 'json');
+    const response = await fetch(url, { signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS) });
+    // A 403 is what a SearXNG server returns when its JSON output is off.
+    if (!response.ok) {
+      throw new Error(`SearXNG HTTP ${response.status}${response.status === 403 ? ' (JSON output off? see README)' : ''}`);
+    }
+    const data = (await response.json()) as { results?: Array<{ title?: string; content?: string; url?: string }> };
+    return normalizeResults(
+      (data.results || []).map((r) => ({ title: r.title, snippet: r.content, url: r.url })),
+      maxResults,
+    );
+  },
+};
+
+const PROVIDERS: Record<string, SearchProvider> = { searxng, tavily, serper };
 
 /** Which search providers are usable with the current keys. */
 export function availableSearchProviders(config: ResolvedConfig): string[] {
@@ -180,7 +207,7 @@ export async function search(
     return { ok: false, reason: 'error', detail: 'Empty search query.' };
   }
 
-  // Both providers speak Google's `site:` operator. Restricting a query to a
+  // The providers accept Google's `site:` operator. Restricting a query to a
   // domain is the difference between "search the web about this venue" and
   // "find pages ON this venue's site" — the second is what a crawler usually
   // actually wants, and doing it by hand is easy to get subtly wrong.
@@ -190,7 +217,8 @@ export async function search(
     return {
       ok: false,
       reason: 'no_provider_configured',
-      detail: 'No search provider is configured. Set OLIVERCRAWL_SERPER_KEY or OLIVERCRAWL_TAVILY_KEY.',
+      detail:
+        'No search provider is configured. Set OLIVERCRAWL_SEARXNG_URL (a SearXNG server you run, free), OLIVERCRAWL_SERPER_KEY or OLIVERCRAWL_TAVILY_KEY.',
     };
   }
 
@@ -206,8 +234,8 @@ export async function search(
     const provider = PROVIDERS[name];
     if (!provider) continue;
 
-    // Every search provider is paid — always budget-gated.
-    if (config.checkBudget) {
+    // Paid providers are always budget-gated; a free one is not.
+    if (config.checkBudget && !provider.free) {
       const allowed = await config.checkBudget();
       if (!allowed) return { ok: false, reason: 'budget_refused', detail: 'Budget check refused the search call.' };
     }

@@ -10,7 +10,7 @@ npm install github:oliver-chase/olivercrawl#<tag>
 
 Pin a tag and leave off the `^`. Find the newest with `git ls-remote --tags --sort=-v:refname https://github.com/oliver-chase/olivercrawl.git | head -1`. A floating dependency lets a change here alter your crawl behavior without you doing anything.
 
-The package is ESM-only and needs Node 20 or newer. A CommonJS repo imports it from an ESM entry point or with dynamic `import()`. The build runs on install through `prepare`, so a CI that uses `--ignore-scripts` ends up with no `dist/` to import.
+The package needs Node 20 or newer. A CommonJS repo can `require` it directly, and an ESM repo can `import` it, with the same exports and types either way. The build runs on install through `prepare`, so a CI that uses `--ignore-scripts` ends up with no `dist/` to import.
 
 ## The adapter
 
@@ -140,7 +140,7 @@ Editing olivercrawl changes nothing in a consumer until that consumer bumps its 
 
 **A page comes back `quarantined`.** The prompt-injection guard found instructions aimed at whatever model reads the page, and withheld it. A page that quotes an injection payload in an article trips the same patterns. `result.quarantine.signals` names the rules that fired and the text that matched, and `result.quarantine.text` is the sanitized page, so you can open a review task. A rule that fires on ordinary copy is a bug to report.
 
-**Search returns `no_provider_configured`.** `crawler.search()` needs `OLIVERCRAWL_SERPER_KEY` or `OLIVERCRAWL_TAVILY_KEY`. To search within a known site, `searchSite` submits to the site's own search form and is free.
+**Search returns `no_provider_configured`.** `crawler.search()` needs `OLIVERCRAWL_SEARXNG_URL` (a SearXNG server you run, free), `OLIVERCRAWL_SERPER_KEY` or `OLIVERCRAWL_TAVILY_KEY`. To search within a known site, `searchSite` submits to the site's own search form and is free.
 
 **Crawls are slower than expected.** Requests go out one at a time per host and honor any published `Crawl-delay`. `adaptiveThrottleMultiplier` gives a slow origin more room. `searchAndCrawl` accepts a `concurrency` option across hosts.
 

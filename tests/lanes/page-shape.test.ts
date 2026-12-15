@@ -146,7 +146,7 @@ describe('every rung returns a complete page', () => {
   });
 
   test('jina', async () => {
-    serve((url) => (url.includes('r.jina.ai') ? new Response(JINA_BODY, { status: 200 }) : new Response('no', { status: 403 })));
+    serve((url) => (url.includes('r.jina.ai') ? new Response(JINA_BODY, { status: 200 }) : new Response('no', { status: 503 })));
     const r = await createCrawler({ userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns }).crawl(
       target,
       'https://site.example.com/x',
@@ -159,7 +159,7 @@ describe('every rung returns a complete page', () => {
     serve((url) =>
       url.includes('render.example.com')
         ? new Response(JSON.stringify({ html: HTML }), { status: 200, headers: { 'content-type': 'application/json' } })
-        : new Response('no', { status: 403 }),
+        : new Response('no', { status: 503 }),
     );
     const r = await createCrawler({
       userAgent: 'T/1 (+https://t.example.com)',
@@ -203,7 +203,7 @@ describe('every rung returns a complete page', () => {
             status: 200,
             headers: { 'content-type': 'application/json' },
           })
-        : new Response('no', { status: 403 }),
+        : new Response('no', { status: 503 }),
     );
     const r = await createCrawler({
       userAgent: 'T/1 (+https://t.example.com)',

@@ -32,6 +32,10 @@ export type CrawlConfig = {
    *  Serper searches but cannot scrape; Firecrawl scrapes but is not the
    *  search rung here. */
   searchProviderOrder?: string[];
+  /** Base URL of a SearXNG server you run, e.g. http://localhost:8080. Free search,
+   *  tried first when set and never budget-checked. The server must have JSON
+   *  output on (`search.formats` includes `json`). */
+  searxngUrl?: string;
   /** Emitted per external call. Never awaited for correctness — a slow or
    *  throwing sink must not break a crawl. */
   onUsage?: (event: UsageEvent) => void;

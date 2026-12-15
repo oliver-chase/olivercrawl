@@ -122,6 +122,24 @@ describe('autoRobots — the crawler governs itself (CRAWL-ROBOTS-1)', () => {
   });
 });
 
+describe('robots rules hold for every redirect hop (ROBOTS-HOP-1)', () => {
+  test('a redirect into a disallowed path is neither requested nor returned', async () => {
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      if (String(input).endsWith('/robots.txt')) return new Response('User-agent: *\nDisallow: /private/', { headers: { 'content-type': 'text/plain' } });
+      if (String(input) === 'https://hop.example.com/events') return new Response(null, { status: 302, headers: { location: '/private/page' } });
+      return htmlResponse('<html><body><main><p>Private page text.</p></main></body></html>');
+    }) as typeof fetch;
+
+    const crawler = createCrawler({ userAgent: 'TestBot/1.0', dnsLookup: publicDns, autoRobots: true });
+    const result = await crawler.crawl({ name: 'Hop', baseUrl: 'https://hop.example.com', active: true }, 'https://hop.example.com/events');
+
+    expect(result).toMatchObject({ ok: false, reason: 'blocked' });
+    expect(requested).not.toContain('https://hop.example.com/private/page');
+  });
+});
+
 describe('credentials are the headers the crawler sends', () => {
   test('a reserved header alone is not a credential', () => {
     expect(hasCredentials({ baseUrl: 'https://e.example.com', headers: { 'User-Agent': 'x' } })).toBe(false);

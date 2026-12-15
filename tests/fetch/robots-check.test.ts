@@ -32,6 +32,16 @@ describe('parseRobots', () => {
   ])('%s', (_name, txt, path, expected) => {
     expect(parseRobots(txt, UA, path).policy).toBe(expected);
   });
+
+  test('a rule with many wildcards answers quickly on a long path (#155)', () => {
+    // 40 wildcards and a literal that never occurs: a backtracking regex takes exponential time here.
+    const rule = `/${'a*'.repeat(40)}b`;
+    const txt = `User-agent: *\nDisallow: ${rule}`;
+    const t0 = performance.now();
+    const result = parseRobots(txt, UA, `/${'a'.repeat(3000)}`);
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(result.policy).toBe('allow');
+  });
 });
 
 describe('evaluateRobotsForUrl (fetch layer)', () => {

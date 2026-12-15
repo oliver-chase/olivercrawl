@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { createCrawler } from '@/index';
-import { crawlSite } from '@/crawl-site';
+import { crawlSite, type CrawlProgress } from '@/crawl-site';
 import { createMemoryCrawlStore } from '@/crawl-store';
 import type { CrawlTarget } from '@/core/types';
 import { htmlPage as page, publicDns } from '../helpers';
@@ -183,6 +183,45 @@ describe('crawlSite — budget and dedup', () => {
   });
 });
 
+describe('crawlSite — depth limit', () => {
+  const site = (url: string) =>
+    url.endsWith('/a') ? page('<a href="/a/1">1</a><a href="/a/2">2</a>') : url.endsWith('/') ? page('<a href="/a">A</a><a href="/b">B</a>') : page('Leaf.');
+  const siteFetch = (async (input: RequestInfo | URL) => site(String(input))) as typeof fetch;
+  beforeEach(() => {
+    globalThis.fetch = siteFetch;
+  });
+
+  test('a depth-limited crawl reports the links it dropped and names the limit', async () => {
+    const result = await crawlSite(crawler(), target, { seeds: ['https://venue.example.com/'], followLinks: true, maxDepth: 1 });
+
+    expect(result.pages.map((p) => p.url).sort()).toEqual(['https://venue.example.com/', 'https://venue.example.com/a', 'https://venue.example.com/b']);
+    expect(result.beyondDepth.sort()).toEqual(['https://venue.example.com/a/1', 'https://venue.example.com/a/2']);
+    expect(result.incomplete).toEqual({ reason: 'depth-limit', maxDepth: 1 });
+  });
+
+  test('a crawl that follows every link it finds is not marked incomplete', async () => {
+    const result = await crawlSite(crawler(), target, { seeds: ['https://venue.example.com/'], followLinks: true, maxDepth: 2 });
+
+    expect(result.pages).toHaveLength(5);
+    expect(result.beyondDepth).toEqual([]);
+    expect(result.incomplete).toBeUndefined();
+  });
+
+  test('a resumed run still reports links dropped before the snapshot', async () => {
+    let snapshot: CrawlProgress | undefined;
+    const first = await crawlSite(crawler(), target, {
+      seeds: ['https://venue.example.com/'], followLinks: true, maxDepth: 1, maxPages: 2,
+      onProgress: (state) => { snapshot = state; },
+    });
+    expect(snapshot?.queue).toEqual(['https://venue.example.com/b']);
+
+    const resumed = await crawlSite(crawler(), target, { followLinks: true, maxDepth: 1, resumeFrom: snapshot });
+
+    expect(resumed.beyondDepth.sort()).toEqual(['https://venue.example.com/a/1', 'https://venue.example.com/a/2']);
+    expect(resumed.incomplete).toEqual({ reason: 'depth-limit', maxDepth: 1 });
+  });
+});
+
 describe('crawlSite — retries', () => {
   test('retries a transient failure and succeeds on the second attempt', async () => {
     let attempt = 0;
@@ -292,6 +331,57 @@ describe('crawlSite — pagination', () => {
       'https://venue.example.com/events/page/2',
       'https://venue.example.com/events/page/3',
     ]);
+  });
+
+  test('a whole listing returns every page and sub-page, and no menu page', async () => {
+    const menu = '<nav><a href="/about">About</a><a href="/menu">Menu</a></nav>';
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      requested.push(url.pathname);
+      const n = Number(/^\/calendar\/page\/(\d)$/.exec(url.pathname)?.[1] ?? (url.pathname === '/calendar' ? 1 : 0));
+      if (n === 0) {
+        return new Response(`<html><head><title>T</title></head><body>${menu}<main>Sub-page ${url.pathname}. <a href="/event/deep">Deeper</a></main></body></html>`, { headers: { 'content-type': 'text/html' } });
+      }
+      const events = [1, 2, 3, 4, 5].map((e) => `<li><a href="/event/${n}-${e}">Event ${n}-${e}</a></li>`).join('');
+      const next = n < 8 ? `<a href="/calendar/page/${n + 1}">Next</a>` : '';
+      return new Response(`<html><head><title>T</title></head><body>${menu}<main>Listing ${n}.<ul>${events}</ul>${next}</main></body></html>`, { headers: { 'content-type': 'text/html' } });
+    }) as typeof fetch;
+
+    const result = await crawlSite(crawler(), target, { seeds: ['https://venue.example.com/calendar'], wholeListing: true });
+
+    expect(result.pages).toHaveLength(48);
+    expect(result.truncated).toBe(false);
+    expect(requested.filter((p) => p.startsWith('/event/') && p !== '/event/deep')).toHaveLength(40);
+    expect(requested).not.toContain('/about');
+    expect(requested).not.toContain('/menu');
+    expect(requested).not.toContain('/event/deep');
+  });
+
+  test('a month view is read until three months in a row add no events', async () => {
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      requested.push(url.pathname);
+      const m = Number(/^\/cal\/(\d+)$/.exec(url.pathname)?.[1] ?? (url.pathname === '/cal' ? 1 : 0));
+      if (!m) return page('Event page');
+      const events = m <= 6 ? `<li><a href="/event/m${m}">Event ${m}</a></li>` : '';
+      return page(`<main>Month ${m}.<ul>${events}</ul><a href="/cal/${m + 1}">${['January','February','March','April','May','June','July','August','September','October','November','December'][m % 12]} &rsaquo;</a></main>`);
+    }) as typeof fetch;
+
+    await crawlSite(crawler(), target, { seeds: ['https://venue.example.com/cal'], wholeListing: true });
+
+    expect(requested).toContain('/event/m6');
+    expect(requested).toContain('/cal/9');
+    expect(requested).not.toContain('/cal/10');
+  });
+
+  test('a load-more button that runs by script is reported as out of reach', async () => {
+    globalThis.fetch = (async () => page('<main>Items.<button>Load more</button></main>')) as typeof fetch;
+
+    const result = await crawlSite(crawler(), target, { seeds: ['https://venue.example.com/list'], wholeListing: true });
+
+    expect(result.failures.map((f) => f.reason)).toContain('load-more-unreachable');
   });
 
   test('pagination is off by default', async () => {

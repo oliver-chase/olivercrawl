@@ -10,6 +10,7 @@ afterEach(async () => {
   (await import('@/core/page-cache')).__clearPageCacheForTests();
   (await import('@/core/host-throttle')).__clearThrottleForTests();
   (await import('@/lanes/own/index')).__clearRobotsCacheForTests();
+  (await import('@/lanes/own/index')).__clearRefusedHostsForTests();
   (await import('@/core/config')).__clearUserAgentWarningsForTests();
   vi.restoreAllMocks();
   vi.useRealTimers();

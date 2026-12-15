@@ -27,14 +27,20 @@ It is a ladder of rungs. Each runs only when the ones above it could not finish 
 The recovery rungs run on any failure of the direct fetch, whatever the kind, with two exceptions: a 404 or 410 skips the live rungs and goes to the archive, and an unsupported content type runs no rung:
 
 - a **network error** (connection reset, DNS failure, timeout)
-- an **HTTP status** the fetch can't use — a 403 bot wall, a 429, a 5xx
+- an **HTTP status** the fetch can't use — a 5xx
 - **HTML that parsed but had no readable text** — a JavaScript shell
 
-All three take the same path in the same order, and rung 7 runs before rung 10, and the proxy at rung 9 runs before Jina. A 403 is usually a bot wall, and a real browser — with a real TLS fingerprint, real headers and JavaScript execution — clears those where a bare `fetch` does not. Reaching for Jina first would skip infrastructure we control in favour of a third party, and every free rung skipped moves a crawl closer to the paid path.
+All three take the same path in the same order, and rung 7 runs before rung 10, and the proxy at rung 9 runs before Jina. A 5xx or a block page is often a wall that a real browser — with a real TLS fingerprint, real headers and JavaScript execution — clears where a bare `fetch` does not. Reaching for Jina first would skip infrastructure we control in favour of a third party, and every free rung skipped moves a crawl closer to the paid path.
+
+### A refusal stops the ladder
+
+A `401`, `403`, `429` or `451` means the site has said it does not want this crawler, so no rung runs after it: not the render rungs, the proxy, Jina, the archive or the paid lane. The result is `blocked`, which is never escalated. The host is then left alone for 15 minutes, or longer when the origin's `Retry-After` asks for more: a page on that host inside the window returns `blocked` without a request. The class is `transient`, so a caller retries on its own schedule.
 
 The ladder is defined in exactly one function (`freeFallbackLadder` in `src/lanes/own/fallback-rungs.ts`) so the order can't drift between the failure paths as rungs are added. `tests/lanes/lane-exhaustion.test.ts` asserts it, including that a vendor is never called while a free rung could still have worked.
 
 One rung is skipped conditionally: **a target carrying `headers` (credentials) never reaches rungs 7 to 10.** Jina is a public third-party service that fetches the URL itself, so sending it a members-only URL would disclose that URL and its query string to a party you never agreed to share it with — and it would fail regardless, because Jina has none of your credentials. The render rungs are skipped too, because neither one receives the target's headers: the page would render logged out, and a login page could replace the real one. The proxy is skipped because the library cannot vouch for what a proxy does with credentials.
+
+A token in the query string is treated the same way for the two third-party rungs. An address whose query has a credential parameter (`token`, `key`, `api_key`, `secret`, `sig`, and a few more, matched by name) never goes to Jina or the archive, though the render rungs and the proxy still see it. Values are not inspected, so a token under another name is not caught.
 
 ### The archive rung, and why it is gated
 
@@ -48,6 +54,8 @@ API is free and keyless, so it is a genuine free rung with no vendor behind it. 
 - **`allow` — yes**, once the live rungs are exhausted
 - **A credentialed target — never.** It is not in a public archive, and
   looking would disclose the URL for nothing.
+- **An address with a credential in its query — never.** The lookup sends the
+  address to the archive, so the same rule as Jina applies.
 
 It is last by construction. An archived capture is older than the live page by
 definition, so preferring it would serve stale data silently; it runs when the
@@ -77,9 +85,10 @@ Given one URL, the lane fetches **one page**. Three switches widen that, and the
 
 | Switch | Finds | Bounded by |
 |---|---|---|
-| `followLinks` | Every page reachable by same-site links, breadth-first | `maxDepth` (default 2), `maxPages` |
+| `followLinks` | Every page reachable by same-site links, breadth-first | `maxDepth` (default 2; deeper links are reported in `run.beyondDepth`), `maxPages` |
 | `useSitemap` | Whatever `/sitemap.xml` lists | `maxPages` |
 | `followPagination` | "Next page" links only | `maxPages` |
+| `wholeListing` | Next pages plus links in each page's main content, one hop | `maxPages` (default 200) |
 
 Breadth-first is deliberate: the pages a site links from its homepage are the ones it considers important, so a run that hits `maxPages` keeps the useful pages across the site. Pagination stays at the *same* depth as the page it came from — page 2 of a listing is not further from the seed than page 1.
 
@@ -121,7 +130,7 @@ With a store, each URL also has a recrawl schedule. Its wait doubles for each un
 
 ## Search is not one of these paths
 
-`crawler.search()` is a separate surface: a query goes in, URLs come out. Its providers are Serper and Tavily, both paid, tried in that order by default, which `OLIVERCRAWL_SEARCH_ORDER` changes.
+`crawler.search()` is a separate surface: a query goes in, URLs come out. Its providers are SearXNG, a free server you run (`OLIVERCRAWL_SEARXNG_URL`), then Serper and Tavily, both paid. They are tried in that order by default, which `OLIVERCRAWL_SEARCH_ORDER` changes.
 
 It shares configuration, budgeting and usage reporting with the fetch paths and nothing else. Notably, results are then crawled through the free path by default — searching does not commit you to paying twice.
 

@@ -75,7 +75,7 @@ describe('a rendered block page does not end the ladder', () => {
         });
       }
       if (url.includes('r.jina.ai')) return new Response(JINA_BODY, { status: 200 });
-      return new Response('Forbidden', { status: 403 });
+      return new Response('Unavailable', { status: 503 });
     }) as typeof fetch;
 
     const crawler = createCrawler({
@@ -98,7 +98,7 @@ describe('a rendered block page does not end the ladder', () => {
       'the page loads. This website is using a security service to protect itself from online attacks. ' +
       'Performance and security by a content delivery network.';
     const reply = async (input: RequestInfo | URL): Promise<Response> =>
-      String(input).includes('r.jina.ai') ? new Response(notice, { status: 200 }) : new Response('denied', { status: 403 });
+      String(input).includes('r.jina.ai') ? new Response(notice, { status: 200 }) : new Response('denied', { status: 503 });
     globalThis.fetch = reply as typeof fetch;
 
     const result = await createCrawler(deps).crawl(target, 'https://site.example.com/x');

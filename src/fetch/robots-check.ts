@@ -138,6 +138,7 @@ export async function evaluateRobotsForUrl(
     // 429 is deliberately excluded. It means rate limited, and reading it as
     // permission is how a temporary block becomes a ban.
     if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+      dropBody(res);
       return {
         policy: 'allow',
         reason: `robots.txt unavailable (HTTP ${res.status}) — RFC 9309 treats 4xx as no restrictions`,
@@ -257,8 +258,9 @@ export function parseRobots(text: string, uaToken: string, path: string): Robots
   return { policy: 'disallow', reason: 'robots.txt disallows this path for this crawler', crawlDelayMs: group.crawlDelayMs };
 }
 
-// Robots path pattern → regex: '*' is any run of chars, trailing '$' anchors
-// the end. Everything else is matched literally (regex metachars escaped).
+// Robots pattern: '*' is any run of chars, trailing '$' anchors the end. Matched
+// segment by segment, not as a regex: `.*` between many wildcards backtracks
+// exponentially on a long path (#155). Greedy leftmost matching is exact here.
 function robotsRuleMatch(rule: string, path: string): boolean {
   let pattern = rule;
   let anchoredEnd = false;
@@ -266,13 +268,17 @@ function robotsRuleMatch(rule: string, path: string): boolean {
     anchoredEnd = true;
     pattern = pattern.slice(0, -1);
   }
-  const escaped = pattern
-    .split('*')
-    .map((segment) => segment.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-    .join('.*');
-  try {
-    return new RegExp(`^${escaped}${anchoredEnd ? '$' : ''}`).test(path);
-  } catch {
-    return false;
+  const [first = '', ...rest] = pattern.split('*');
+  if (!path.startsWith(first)) return false;
+  let pos = first.length;
+  for (let i = 0; i < rest.length; i++) {
+    const segment = rest[i] ?? '';
+    if (anchoredEnd && i === rest.length - 1) {
+      return path.length - segment.length >= pos && path.endsWith(segment);
+    }
+    const found = path.indexOf(segment, pos);
+    if (found === -1) return false;
+    pos = found + segment.length;
   }
+  return !anchoredEnd || path.length === pos;
 }

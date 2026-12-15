@@ -114,6 +114,19 @@ describe('does not corrupt the surrounding crawl', () => {
   });
 });
 
+describe('a very large page converts in bounded time', () => {
+  test('tens of thousands of elements finish in time and the cut is marked', () => {
+    const paragraphs = Array.from({ length: 50_000 }, (_, i) => `<p>Paragraph ${i + 1}.</p>`).join('');
+    const $ = cheerio.load(`<main>${paragraphs}</main>`);
+    const started = Date.now();
+    const out = htmlToMarkdown($);
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(out).toContain('Paragraph 1.');
+    expect(out).not.toContain('Paragraph 50000.');
+    expect(out.endsWith('[TRUNCATED]')).toBe(true);
+  });
+});
+
 describe('PARITY-READABILITY-1 — div-soup pages without semantic tags', () => {
   test('the prose cluster beats the link farm', () => {
     // No <main>, no <article> — the shape readability scoring exists for.
@@ -279,5 +292,15 @@ describe('comment sections', () => {
     if ('quarantined' in page) throw new Error('quarantined');
     expect(page.markdown).toContain('Simmer the lentils');
     expect(page.markdown).not.toContain('Visit my store');
+  });
+});
+
+describe('event dates, cancellations and hidden text', () => {
+  test('the machine date is kept, a struck show is marked and a hidden show is dropped', () => {
+    const out = md(`<main><ul>
+      <li><time datetime="2027-07-11">Sat, July 11</time> <del>Test Band A</del></li>
+      <li hidden><time datetime="2019-07-11">Thu, July 11</time> Test Band Old</li>
+    </ul></main>`);
+    expect(out).toBe('- Sat, July 11 (2027-07-11) ~~Test Band A~~');
   });
 });
