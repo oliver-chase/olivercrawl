@@ -101,6 +101,7 @@ wrong the moment one changes.
 | `VENDOR-PARITY-1` | Markdown is an accuracy lever for extraction. Structure the author encoded survives. | `core/types.ts` | `extract/html-to-markdown.test.ts` |
 | `VENDOR-POLICY-1` | Policy holds for EVERY lane. A vendor-only crawl is vetted like any other. | `index.ts` | `lanes/vendor-policy-gate.test.ts` |
 | `WAYBACK-RUNG-1` | Archive fallback, gated to an explicit `allow` posture only. Ungated it is a way to read what a site refused. | `lanes/own/fallback-rungs.ts`, `core/config-types.ts` | `fetch/archive-rung.test.ts` |
+| `ARCHIVE-DATE-1` | A page read from the Internet Archive carries its capture time in `capturedAt`, so a reader can see it is an older copy. | `core/types.ts`, `lanes/own/fallback-rungs.ts` | `fetch/archive-rung.test.ts` |
 | `WHITE-LABEL-2` | User-facing strings named another project's bot regardless of the configured agent. | `fetch/robots-check.ts` | `fetch/crawl-delay.test.ts` |
 | `QUARANTINE-TELEMETRY-1` | Every rung emits a usage event when it quarantines. A guard nobody can see firing teaches an operator nothing. | `lanes/own/index.ts` | `lanes/lane-exhaustion.test.ts` |
 | `OFFDOMAIN-WWW-1` | `www.` and apex are the same site; anything else is not. | `fetch/host-policy.ts` | `fetch/host-policy.test.ts` |
