@@ -100,6 +100,7 @@ export async function crawlSite(
   const notModified: string[] = [];
   const failures: SiteCrawlFailure[] = [];
   const unchanged: string[] = [];
+  const contentDrops: SiteCrawlResult['contentDrops'] = [];
   const skippedByLastmod: string[] = [];
   const duplicates: SiteCrawlResult['duplicates'] = [];
   const nearDuplicates = createNearDuplicateIndex(options.nearDuplicateDistance ?? 3);
@@ -127,6 +128,7 @@ export async function crawlSite(
       truncated,
       validators,
       unchanged,
+      contentDrops,
       lastmod,
       skippedByLastmod,
       notDue,
@@ -263,6 +265,7 @@ export async function crawlSite(
     failures,
     validators,
     unchanged,
+    contentDrops,
     duplicates,
     visited,
     nearDuplicates,

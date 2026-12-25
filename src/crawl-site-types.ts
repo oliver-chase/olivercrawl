@@ -68,7 +68,7 @@ export type SiteCrawlOptions = CrawlOptions & {
    *  back, so the round-trip is: crawl → persist → pass here next run. */
   priorValidators?: Record<
     string,
-    { etag?: string | null; lastModified?: string | null; contentRegionSha256?: string; textSha256?: string }
+    { etag?: string | null; lastModified?: string | null; contentRegionSha256?: string; textSha256?: string; linkCount?: number }
   >;
   /**
    * CRAWL-PARALLEL-1: pages fetched at once across the whole run.
@@ -214,6 +214,8 @@ export type SiteCrawlResult = {
       contentRegionSha256: string;
       /** Always set — the universally comparable signal. */
       textSha256: string;
+      /** Links on the page, kept so the next run can tell a page that lost most of them. */
+      linkCount?: number;
     }
   >;
   /** URLs that WERE re-fetched (the origin gave no 304) but whose meaningful
@@ -221,6 +223,8 @@ export type SiteCrawlResult = {
    *  consumer can skip re-extraction/re-LLM for these — the fetch was
    *  unavoidable, the expensive downstream work is not. */
   unchanged: string[];
+  /** Pages whose links fell sharply from last run (a redesign that dropped the events), with the counts. Flagged, not failed: the page is still in `pages`. */
+  contentDrops: { url: string; before: number; after: number }[];
   /** `<lastmod>` per URL from this run's sitemap, for `priorLastmod` next
    *  time. Empty when no sitemap was read or it published no lastmod. */
   lastmod: Record<string, string>;

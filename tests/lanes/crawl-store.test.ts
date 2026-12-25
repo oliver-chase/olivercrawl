@@ -92,6 +92,30 @@ describe('recrawl scheduling', () => {
   });
 });
 
+describe('a site whose content drops', () => {
+  const home = (n: number) => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/robots.txt') return new Response('', { status: 404 });
+      const links = Array.from({ length: n }, (_, i) => `/event-${i}`);
+      return new Response(doc('Home lists the weekly programme and opening hours for every visitor.', links), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    }) as typeof fetch;
+  };
+
+  test('a start page that loses almost all its links is flagged, and one that keeps them is not', async () => {
+    const store = createMemoryCrawlStore();
+    const base = { storeIntervalMs: 0, store, maxPages: 5 };
+    home(12);
+    await crawlSite(crawler(), target, base);
+    home(12);
+    expect((await crawlSite(crawler(), target, base)).contentDrops).toEqual([]);
+    home(1);
+    const run = await crawlSite(crawler(), target, base);
+    expect(run.contentDrops).toEqual([{ url: 'https://store.example.com/', before: 12, after: 1 }]);
+    expect(run.pages.length).toBe(1);
+  });
+});
+
 describe('a broken store never breaks the crawl', () => {
   test('a store that throws on load and save still crawls', async () => {
     const store: CrawlStore = {

@@ -135,7 +135,7 @@ A site may publish `WebSite`, `Organization` and `BreadcrumbList` on every page,
 
 ```typescript
 const run = await crawlSite(crawler, target, { useSitemap: true, store });
-// run.skippedByLastmod, run.notModified, run.unchanged, run.notDue
+// run.skippedByLastmod, run.notModified, run.unchanged, run.contentDrops, run.notDue
 ```
 
 A site that changes weekly and is checked hourly settles at about one real fetch and one extraction per week. [ADOPTING](docs/ADOPTING.md#the-re-crawl-loop) shows the store and [LANES](docs/LANES.md#making-re-crawls-cheap) explains the mechanisms.

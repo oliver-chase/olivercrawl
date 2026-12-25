@@ -24,6 +24,7 @@ export type PageStepContext = {
   failures: SiteCrawlFailure[];
   validators: SiteCrawlResult['validators'];
   unchanged: string[];
+  contentDrops: SiteCrawlResult['contentDrops'];
   duplicates: SiteCrawlResult['duplicates'];
   visited: Set<string>;
   nearDuplicates: ReturnType<typeof createNearDuplicateIndex>;
@@ -32,6 +33,9 @@ export type PageStepContext = {
   enqueue: (rawUrl: string, depth: number) => void;
 };
 
+// A page that had at least this many links and now has a fifth or fewer of them is flagged.
+const DROP_MIN_LINKS = 10;
+const DROP_RATIO = 0.2;
 const QUIET_MONTHS_LIMIT = 3;
 // The arrows that lead to other months are not events.
 const MONTH_CONTROL = /[‹›«»<>←→▶◀]|\bmonth\b/i;
@@ -39,7 +43,7 @@ const MONTH_CONTROL = /[‹›«»<>←→▶◀]|\bmonth\b/i;
 export function createPageProcessor(ctx: PageStepContext) {
   const eventLinks = new Set<string>();
   const quietMonths = new Map<string, number>();
-  const { crawler, target, options, maxRetries, pages, notModified, failures, validators, unchanged, duplicates, visited, nearDuplicates, stats, touch, enqueue } = ctx;
+  const { crawler, target, options, maxRetries, pages, notModified, failures, validators, unchanged, contentDrops, duplicates, visited, nearDuplicates, stats, touch, enqueue } = ctx;
   return async (url: string, urlKey: string, depth: number): Promise<void> => {
     const prior = options.priorValidators?.[url];
     const perPageOptions: CrawlOptions = {
@@ -77,6 +81,7 @@ export function createPageProcessor(ctx: PageStepContext) {
               bodySha256: '',
               contentRegionSha256: prior.contentRegionSha256 ?? '',
               textSha256: prior.textSha256 ?? '',
+              ...(prior.linkCount === undefined ? {} : { linkCount: prior.linkCount }),
             };
           }
           break;
@@ -114,6 +119,10 @@ export function createPageProcessor(ctx: PageStepContext) {
             ? prev!.contentRegionSha256 === p.contentRegionSha256
             : Boolean(prev?.textSha256 && prev.textSha256 === p.textSha256);
           if (same) unchanged.push(p.url);
+          const before = prev?.linkCount;
+          if (before !== undefined && before >= DROP_MIN_LINKS && p.links.length <= before * DROP_RATIO) {
+            contentDrops.push({ url: p.url, before, after: p.links.length });
+          }
           touch(p.url, same, url);
           validators[p.url] = {
             etag: p.httpEtag,
@@ -121,6 +130,7 @@ export function createPageProcessor(ctx: PageStepContext) {
             bodySha256: p.bodySha256,
             contentRegionSha256: p.contentRegionSha256,
             textSha256: p.textSha256,
+            linkCount: p.links.length,
           };
           // Stored under the requested URL too, which is the key the next run reads, so a redirected
           // seed still sends its conditional request.
