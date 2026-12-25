@@ -215,6 +215,7 @@ export { DEFAULT_MAX_TEXT_CHARS, DEFAULT_MAX_PAGES, DEFAULT_TIMEOUT_MS } from '.
 // it adopts the full crawler.
 export { sanitizeCrawledText, detectPromptInjectionSignals } from './guard/prompt-injection-guard.js';
 export { computeContentRegionHash } from './extract/content-region-hash.js';
+export { loadPage, PageTooDeepError } from './extract/load-page.js';
 export { summarizeStructuredData } from './extract/structured-summary.js';
 export { findContentImages } from './extract/content-images.js';
 export type { ContentImage } from './extract/content-images.js';

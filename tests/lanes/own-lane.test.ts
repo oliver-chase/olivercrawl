@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createCrawler } from '@/index';
 import type { CrawlTarget, UsageEvent } from '@/core/types';
-import { htmlResponse, publicDns } from '../helpers';
+import { htmlPage, htmlResponse, publicDns } from '../helpers';
 
 // The own lane end-to-end, against a stubbed network. Everything here is
 // offline and deterministic: fetch and DNS are both injected/stubbed, so
@@ -255,5 +255,32 @@ describe('a site that refuses the crawler is left alone', () => {
     const again = await crawler.crawl(target, 'https://venue.example.com/other', { lanes: ['own', 'vendor'] });
     expect(again).toMatchObject({ ok: false, reason: 'blocked' });
     expect(hosts).toEqual(['venue.example.com']);
+  });
+});
+
+describe('a page nested past the limit is a failed read, and the crawl goes on', () => {
+  const deep = `<html><head><title>Deep</title></head><body>${'<div>'.repeat(5000)}Deep text${'</div>'.repeat(5000)}</body></html>`;
+
+  test('a direct read returns a failed result that names the limit, and the next page is still read', async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) =>
+      String(input).endsWith('/deep') ? htmlResponse(deep) : htmlPage('Next page text')) as typeof fetch;
+
+    const crawler = createCrawler({ userAgent: 'TestBot/1.0', dnsLookup: publicDns });
+    const failed = await crawler.crawl(target, 'https://venue.example.com/deep');
+    expect(failed).toMatchObject({ ok: false, reason: 'empty', lane: 'own' });
+    expect(failed.ok ? '' : failed.detail).toMatch(/more than 512 tags/);
+
+    const next = await crawler.crawl(target, 'https://venue.example.com/next');
+    expect(next.ok).toBe(true);
+  });
+
+  test('a deep page served by the proxy rung is a failed read too', async () => {
+    globalThis.fetch = (async () => new Response('Server error', { status: 500 })) as typeof fetch;
+    const proxyFetch = (async () => htmlResponse(deep)) as typeof fetch;
+
+    const crawler = createCrawler({ userAgent: 'TestBot/1.0', dnsLookup: publicDns, proxyFetch });
+    const result = await crawler.crawl(target, 'https://venue.example.com/deep');
+    expect(result).toMatchObject({ ok: false, reason: 'empty', lane: 'own' });
+    expect(result.ok ? '' : result.detail).toMatch(/more than 512 tags/);
   });
 });

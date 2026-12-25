@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { selectFields } from '@/extract/selected-fields';
+import { PageTooDeepError } from '@/extract/load-page';
 
 const PAGE = `<html><head><title>Riverside</title></head><body>
   <h1>  Summer   Concert </h1>
@@ -34,4 +35,10 @@ test('field text that carries an injection payload is redacted and flagged', () 
 
 test('a malformed selector throws instead of reading as a missing field', () => {
   expect(() => selectFields(PAGE, [{ name: 'bad', selector: 'h1[' }])).toThrow();
+});
+
+test('a page nested 100 tags deep still yields its field, and 5,000 tags deep is refused', () => {
+  const nested = (depth: number) => `<html><body>${'<div>'.repeat(depth)}<p class="x">Deep text</p>${'</div>'.repeat(depth)}</body></html>`;
+  expect(selectFields(nested(100), [{ name: 'x', selector: '.x' }]).fields.x).toBe('Deep text');
+  expect(() => selectFields(nested(5000), [{ name: 'x', selector: '.x' }])).toThrow(PageTooDeepError);
 });

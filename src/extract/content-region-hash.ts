@@ -10,19 +10,23 @@
 // The hash reads the page's Markdown, so a change to any text, link or image the
 // Markdown shows changes it, and chrome the Markdown leaves out never does.
 
-import * as cheerio from 'cheerio';
 import { sha256Hex } from '../core/hash.js';
 import { htmlToMarkdown } from './html-to-markdown.js';
+import { loadPage } from './load-page.js';
 
-/** The page's main content as the hash reads it: its full Markdown, chrome removed. Exported for direct testing. */
+/**
+ * The page's main content as the hash reads it: its full Markdown, chrome removed. Exported for direct testing.
+ * Throws PageTooDeepError on a page nested past the limit.
+ */
 export function extractMainContentText(html: string, pageUrl?: string): string {
-  return htmlToMarkdown(cheerio.load(html), pageUrl ? { baseUrl: pageUrl } : {});
+  return htmlToMarkdown(loadPage(html), pageUrl ? { baseUrl: pageUrl } : {});
 }
 
 /**
  * Hash of the page's main content. Pass the page URL to match a crawled page's
- * `contentRegionSha256`, since relative links resolve against it. Never throws: an
- * empty page hashes the empty string, which never matches a non-empty one.
+ * `contentRegionSha256`, since relative links resolve against it. An empty page
+ * hashes the empty string, which never matches a non-empty one. Rejects with
+ * PageTooDeepError on a page nested past the limit.
  */
 export async function computeContentRegionHash(html: string, pageUrl?: string): Promise<string> {
   return sha256Hex(extractMainContentText(html, pageUrl));

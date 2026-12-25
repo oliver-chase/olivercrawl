@@ -13,8 +13,8 @@
 // docs/LANES.md is the rung table and the reasoning behind the order. Keep it
 // there: `freeFallbackLadder` below is the single definition of the
 // order, and a second copy in this header would drift from it.
-import * as cheerio from 'cheerio';
 import { classifyContentType, refineKindByUrl } from '../../core/content-kind.js';
+import { loadPage, PageTooDeepError } from '../../extract/load-page.js';
 import { extractPdfText } from '../../fetch/pdf-extract.js';
 import { forgetWinningRung, shouldSkipDirectFetch } from '../../core/rung-memory.js';
 import { looksLikeBlockPage } from '../../core/block-page.js';
@@ -91,7 +91,7 @@ const DATE_CONTROL_NAME = /date|month|year|week|calendar/i;
  * behind one is built only after the choice, so the crawl would read it as empty or partial.
  */
 function dateFilterControl(html: string): string | undefined {
-  const $ = cheerio.load(html);
+  const $ = loadPage(html);
   const found = $('input[type=date], input[type=month], input[type=week], select').toArray().find((el) => {
     const $el = $(el);
     const type = ($el.attr('type') ?? '').toLowerCase();
@@ -305,7 +305,14 @@ export async function crawlWithOwnLane(
     emitUsage(config, { lane: 'own', rung: 'fetch', kind: 'fetch', url, ok: true, latencyMs: Date.now() - started, costUsd: 0 });
     return { ok: true, pages: [dataPage] };
   }
-  const page = await buildRungPage(config, options, { ...pageMeta, html, baseHost: requestUrl.hostname, bodyCapped });
+  // A page nested past the limit is a failed read with its reason, so the crawl that reads the next page carries on.
+  const page = await buildRungPage(config, options, { ...pageMeta, html, baseHost: requestUrl.hostname, bodyCapped }).catch(
+    (error: unknown) => {
+      if (error instanceof PageTooDeepError) return error;
+      throw error;
+    },
+  );
+  if (page instanceof PageTooDeepError) return fail(page.message);
 
   if (isQuarantined(page)) {
     const detail = 'Content tripped the prompt-injection guard and was quarantined.';

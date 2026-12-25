@@ -7,6 +7,7 @@ Rename
 - every environment variable starts with `OLIVERCRAWL_` where it started with `OLIVER_CRAWL_`, so rename any you set
 
 Safety
+- a page nested more than 512 tags deep is refused with a reason, and one such page no longer ends a crawl: the crawl returns a failed read that names the limit. `loadPage` and `PageTooDeepError` are exported for apps that parse HTML themselves
 - Markdown links and images are absolute http(s) URLs, and a `javascript:` or private-address target keeps only its label
 - with `autoRobots`, robots.txt is judged for each page's own path, so a `Disallow` below the base URL is honored
 - every fetch checks its first host before the request, including an IP literal, and the render rung makes every request through the crawler's pinned connection pool

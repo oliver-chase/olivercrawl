@@ -6,6 +6,7 @@
 import { classifyContentType } from '../../core/content-kind.js';
 import { looksLikeBlockPage } from '../../core/block-page.js';
 import { isQuarantined, buildTextPage } from '../../fetch/build-page.js';
+import { PageTooDeepError } from '../../extract/load-page.js';
 import { buildRungPage, quarantined } from './rung-page.js';
 import { dropBody, readBodyCapped, fetchFollowingSafeRedirects } from '../../fetch/http-mechanics.js';
 import { fetchViaWayback } from '../../fetch/wayback-fetch.js';
@@ -83,7 +84,15 @@ async function htmlRungResult(
     lastModified: input.lastModified ?? null,
     baseHost: new URL(url).hostname,
     rung: rung.rung,
+  }).catch((error: unknown) => {
+    if (error instanceof PageTooDeepError) return error;
+    throw error;
   });
+  // A rung's page nested past the limit is reported as a failed read, with its text, so the crawl carries on.
+  if (page instanceof PageTooDeepError) {
+    emitUsage(config, { lane: 'own', rung: rung.rung, kind: rung.kind, url, ok: false, latencyMs: Date.now() - started, error: page.message });
+    return { ok: false, reason: 'empty', detail: page.message, lane: 'own' };
+  }
   if (isQuarantined(page)) return quarantined(config, url, started, rung.quarantineDetail, page);
   if (!page.text.trim() || looksLikeBlockPage(page.text)) return null;
   const cost = rung.free ? { costUsd: 0 } : {};

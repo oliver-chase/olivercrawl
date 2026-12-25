@@ -27,6 +27,7 @@ Everything the package exports, grouped by what you would reach for it to do.
 | `summarizeStructuredData(jsonLd)` | Is any of this JSON-LD about the page's content? |
 | `diffContent(previous, current)` | What changed between two versions — re-extract the delta |
 | `findContentImages($, pageUrl)` | Images that plausibly carry the content (flyers, posters) |
+| `loadPage(html)` | Parse HTML for your own selectors, with the same nesting limit as every reader: a page nested past 512 tags throws `PageTooDeepError` |
 | `classifyFailure(reason, detail)` | `transient` (retry) vs `structural` (needs a fix) |
 | `looksLikeEmptyState(text)` | "No results" pages that cost a model call to learn nothing |
 | `looksLikeBlockPage(text)` | A bot-wall interstitial wearing an HTTP 200 |

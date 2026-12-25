@@ -1,5 +1,5 @@
-import * as cheerio from 'cheerio';
 import { sanitizeCrawledText } from '../guard/prompt-injection-guard.js';
+import { loadPage } from './load-page.js';
 
 export type FieldSelector = { name: string; selector: string };
 
@@ -13,10 +13,11 @@ export type SelectedFields = {
 };
 
 /**
- * The text of the first element each selector matches, screened by the injection guard. Throws on a malformed selector.
+ * The text of the first element each selector matches, screened by the injection guard. Throws on a malformed selector,
+ * and with PageTooDeepError on a page nested past the limit.
  */
 export function selectFields(html: string, selectors: FieldSelector[]): SelectedFields {
-  const $ = cheerio.load(html);
+  const $ = loadPage(html);
   const out: SelectedFields = { fields: {}, notFound: [], flagged: [] };
   for (const { name, selector } of selectors) {
     const text = $(selector).first().text().replace(/\s+/g, ' ').trim();

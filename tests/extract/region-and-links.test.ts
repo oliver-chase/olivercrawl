@@ -1,8 +1,9 @@
 import * as cheerio from 'cheerio';
 import { describe, expect, test } from 'vitest';
 import { htmlToMarkdown } from '@/extract/html-to-markdown';
-import { computeContentRegionHash } from '@/extract/content-region-hash';
+import { computeContentRegionHash, extractMainContentText } from '@/extract/content-region-hash';
 import { findContentImages } from '@/extract/content-images';
+import { loadPage, MAX_NESTING_DEPTH, PageTooDeepError } from '@/extract/load-page';
 import { buildPage } from '@/fetch/build-page';
 
 // A page keeps all of its content, the change hash reads what the markdown reads, and links come out absolute.
@@ -77,5 +78,34 @@ describe('a main container with a nested scoring block keeps both', () => {
     const out = md(html);
     expect(out).toContain('Outer one');
     expect(out).toContain('Inner one');
+  });
+});
+
+// `depth` divs inside html and body, so the innermost tag sits at depth + 2.
+const nested = (depth: number) => `<html><body>${'<div>'.repeat(depth)}Deep text${'</div>'.repeat(depth)}</body></html>`;
+
+describe('a page nested 100 tags deep reads as before', () => {
+  test('buildPage keeps its text and content hash', async () => {
+    const html = nested(100);
+    const page = await buildPage({ ...base, html });
+    if ('quarantined' in page) throw new Error('unexpected quarantine');
+    expect(page.text).toBe('Deep text');
+    expect(page.contentRegionSha256).toBe(await computeContentRegionHash(html, base.url));
+  });
+});
+
+describe('a page nested past the limit is refused by every reader', () => {
+  test('5,000 levels are refused by buildPage, extractMainContentText and computeContentRegionHash', async () => {
+    const html = nested(5000);
+    await expect(buildPage({ ...base, html })).rejects.toThrow(PageTooDeepError);
+    expect(() => extractMainContentText(html)).toThrow(PageTooDeepError);
+    await expect(computeContentRegionHash(html)).rejects.toThrow(PageTooDeepError);
+  });
+
+  test('the limit is exact: a tag at 512 reads through every walker, and 513 is refused', async () => {
+    const page = await buildPage({ ...base, html: nested(MAX_NESTING_DEPTH - 2) });
+    if ('quarantined' in page) throw new Error('unexpected quarantine');
+    expect(page.text).toBe('Deep text');
+    expect(() => loadPage(nested(MAX_NESTING_DEPTH - 1))).toThrow(/more than 512 tags/);
   });
 });

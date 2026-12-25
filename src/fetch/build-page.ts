@@ -5,7 +5,7 @@
 // routes through here, so the direct fetch, the render rungs, the archive and
 // the text rungs share one parser, one guard and one page shape.
 
-import * as cheerio from 'cheerio';
+import { loadPage } from '../extract/load-page.js';
 /**
  * QUARANTINE-EVIDENCE-1: a refusal that carries what tripped it, so a consumer that must never lose a page
  * has the material to build a review task from.
@@ -81,7 +81,7 @@ export async function buildPage(input: {
 }): Promise<CrawlPage | QuarantineEvidence> {
   // CRAWL-PERF-1: one parse per page. JSON-LD is read from this tree before
   // the script tags are stripped for text, so no script tag is parsed again.
-  const $ = cheerio.load(input.html);
+  const $ = loadPage(input.html);
 
   const jsonLd: unknown[] = [];
   $('script[type="application/ld+json"]').each((_, el) => {
