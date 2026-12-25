@@ -14,7 +14,7 @@ The package needs Node 20 or newer. A CommonJS repo can `require` it directly, a
 
 ## The adapter
 
-`CrawlTarget` has the fields `baseUrl`, `name`, `robotsPolicy`, `active`, `seeds` and `headers`. Your own record is almost certainly richer. Leave it alone and map it:
+`CrawlTarget` has the fields `baseUrl`, `name`, `robotsPolicy`, `active`, `seeds`, `headers`, `termsUrl` and `permission` (`{ statement, date }`). The last two are carried onto every crawl result as `targetRecord`, so you can show what was allowed; the package never fetches or judges them. Your own record is almost certainly richer. Leave it alone and map it:
 
 ```ts
 import { createCrawler, crawlSite, type CrawlTarget } from '@oliver/crawl-core';

@@ -62,7 +62,7 @@ const KNOWN_OPTION_KEYS: Record<keyof SiteCrawlOptions | keyof SearchAndCrawlOpt
 };
 
 const KNOWN_TARGET_KEYS: Record<keyof CrawlTarget, true> = {
-  baseUrl: true, name: true, robotsPolicy: true, active: true, seeds: true, headers: true,
+  baseUrl: true, name: true, robotsPolicy: true, active: true, seeds: true, headers: true, termsUrl: true, permission: true,
 };
 
 /** Unread keys already reported, so a 500-page crawl names each one once per process. */

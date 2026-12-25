@@ -60,6 +60,10 @@ export type CrawlTarget = {
    * those and will ignore attempts to override them.
    */
   headers?: Record<string, string>;
+  /** Link to the site's terms of use, as the consumer recorded it. Carried onto every result; never fetched or judged. */
+  termsUrl?: string;
+  /** Permission the site owner gave for this crawl, and the date it was given. Carried onto every result; never checked. */
+  permission?: { statement: string; date: string };
 };
 
 /** Per-request options that don't belong to the target itself. */
@@ -247,8 +251,17 @@ export type PageLink = { url: string; text: string };
  */
 export type ContentKind = 'html' | 'calendar' | 'csv' | 'json' | 'feed' | 'text' | 'pdf';
 
-/** The result of a crawl. Ordinary failure is returned as a value. */
-export type CrawlResult =
+/**
+ * The result of a crawl. Ordinary failure is returned as a value.
+ *
+ * TARGET-RECORD-1: every result, success or failure, carries the target's terms link and permission exactly as
+ * recorded, so the owner can show what was allowed. Absent when the target recorded neither.
+ */
+export type CrawlResult = CrawlResultOutcome & {
+  targetRecord?: Pick<CrawlTarget, 'termsUrl' | 'permission'>;
+};
+
+type CrawlResultOutcome =
   | {
       ok: true;
       pages: CrawlPage[];

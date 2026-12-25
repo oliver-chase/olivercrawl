@@ -49,6 +49,12 @@ export type Crawler = {
   defaultMaxPages?: number;
 };
 
+/** TARGET-RECORD-1: attach the target's recorded terms and permission to its result, as recorded. A target with neither is returned unchanged. */
+function withTargetRecord(target: CrawlTarget, result: CrawlResult): CrawlResult {
+  if (target.termsUrl === undefined && target.permission === undefined) return result;
+  return { ...result, targetRecord: { termsUrl: target.termsUrl, permission: target.permission } };
+}
+
 export function createCrawler(config: CrawlConfig): Crawler {
   const resolved = resolveConfig(config);
 
@@ -61,6 +67,98 @@ export function createCrawler(config: CrawlConfig): Crawler {
       })
     ).entries;
 
+  const crawlOnce = async (target: CrawlTarget, url: string, options: CrawlOptions): Promise<CrawlResult> => {
+    // CRAWL-DEGRADE-1: every failure leaving crawl() is classified here,
+    // in ONE place. Stamping it at each individual return site would drift
+    // the moment a new failure path is added.
+    const withClass = (result: CrawlResult): CrawlResult =>
+      result.ok || result.failureClass
+        ? result
+        : { ...result, failureClass: classifyFailure(result.reason, result.detail) };
+
+    // Default: own lane only. A caller must opt IN to spending money.
+    const lanes: LaneName[] = options.lanes?.length ? options.lanes : ['own'];
+    const ttl = resolved.cacheTtlMs ?? 0;
+
+    // VENDOR-POLICY-1: policy holds for EVERY lane. Without this, a
+    // vendor-only crawl ran unvetted — no same-site rule, no robots check —
+    // and a paid vendor fetched what our own guard would have refused.
+    // Cheap to repeat for the own lane (robots is cached per host, the
+    // asserts are pure); the own lane still adds its DNS/SSRF check, which
+    // only matters when OUR socket connects.
+    //
+    // CACHE-POLICY-1: policy runs before the cache read. The page cache is
+    // keyed on the URL and lanes, and policy belongs to the asking target, so
+    // a target never reads a cached page it may not fetch, such as an
+    // off-domain URL, an inactive source or a robots-disallowed path.
+    try {
+      await approveCrawlPolicy(target, url, resolved);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return withClass({ ok: false, reason: 'blocked', detail });
+    }
+
+    // A repeat of the same URL in the cache window costs nothing. Only
+    // successful non-304 results are ever stored — see core/page-cache.ts.
+    const cacheVariant = JSON.stringify([
+      resolved.userAgent,
+      options.includeHtml ?? false,
+      options.maxTextChars ?? null,
+      Object.entries(target.headers ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    ]);
+    const cached = readPageCache(url, lanes, ttl, cacheVariant);
+    if (cached) return cached;
+
+    // Retry lives HERE for single-page callers, and crawlSite passes 0
+    // because it runs its own loop — two retry layers would multiply.
+    const attempts = Math.max(0, options.retries ?? 0) + 1;
+    let last: CrawlResult = {
+      ok: false,
+      reason: 'no_lane_available',
+      detail: 'No lanes were configured for this crawl.',
+    };
+
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      for (const lane of lanes) {
+        const result =
+          lane === 'own'
+            ? await crawlWithOwnLane(target, url, resolved, options)
+            : await crawlWithVendorLane(url, resolved, options);
+
+        if (result.ok) {
+          // BETTER-RUNGMEMORY-1: recorded HERE, in one place, from the rung
+          // the page itself reports. Recording it at each rung's success
+          // site would drift the moment a rung is added. Success
+          // only: remembering failures is the trap the robots cache had.
+          if (resolved.rungMemory !== false && !result.notModified && !result.originMoved) {
+            const page = result.pages[0];
+            if (page) {
+              try {
+                rememberWinningRung(resolved.rungMemoryStore, new URL(url).hostname, page.rung);
+              } catch {
+                // Unparseable URL — nothing to key a memory on.
+              }
+            }
+          }
+          writePageCache(url, lanes, ttl, result, cacheVariant);
+          return result;
+        }
+
+        // 'blocked' and 'quarantined' are POLICY decisions. Escalating to a vendor
+        // would be paying to route around our own guard, and retrying
+        // cannot change the answer.
+        if (result.reason === 'blocked' || result.reason === 'quarantined') return withClass(result);
+
+        last = result;
+      }
+      // A structural failure repeats until something changes, so another attempt would only spend requests.
+      const classed = withClass(last);
+      if (!classed.ok && classed.failureClass === 'structural') break;
+    }
+
+    return withClass(last);
+  };
+
   return {
     defaultMaxPages: resolved.defaults.maxPages,
     vendorRungs: () => availableVendorRungs(resolved),
@@ -70,97 +168,7 @@ export function createCrawler(config: CrawlConfig): Crawler {
     discoverSeedEntries: discoverEntries,
     search: (query, options) => search(query, resolved, options),
 
-    async crawl(target, url, options = {}) {
-      // CRAWL-DEGRADE-1: every failure leaving crawl() is classified here,
-      // in ONE place. Stamping it at each individual return site would drift
-      // the moment a new failure path is added.
-      const withClass = (result: CrawlResult): CrawlResult =>
-        result.ok || result.failureClass
-          ? result
-          : { ...result, failureClass: classifyFailure(result.reason, result.detail) };
-
-      // Default: own lane only. A caller must opt IN to spending money.
-      const lanes: LaneName[] = options.lanes?.length ? options.lanes : ['own'];
-      const ttl = resolved.cacheTtlMs ?? 0;
-
-      // VENDOR-POLICY-1: policy holds for EVERY lane. Without this, a
-      // vendor-only crawl ran unvetted — no same-site rule, no robots check —
-      // and a paid vendor fetched what our own guard would have refused.
-      // Cheap to repeat for the own lane (robots is cached per host, the
-      // asserts are pure); the own lane still adds its DNS/SSRF check, which
-      // only matters when OUR socket connects.
-      //
-      // CACHE-POLICY-1: policy runs before the cache read. The page cache is
-      // keyed on the URL and lanes, and policy belongs to the asking target, so
-      // a target never reads a cached page it may not fetch, such as an
-      // off-domain URL, an inactive source or a robots-disallowed path.
-      try {
-        await approveCrawlPolicy(target, url, resolved);
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        return withClass({ ok: false, reason: 'blocked', detail });
-      }
-
-      // A repeat of the same URL in the cache window costs nothing. Only
-      // successful non-304 results are ever stored — see core/page-cache.ts.
-      const cacheVariant = JSON.stringify([
-        resolved.userAgent,
-        options.includeHtml ?? false,
-        options.maxTextChars ?? null,
-        Object.entries(target.headers ?? {}).sort(([a], [b]) => a.localeCompare(b)),
-      ]);
-      const cached = readPageCache(url, lanes, ttl, cacheVariant);
-      if (cached) return cached;
-
-      // Retry lives HERE for single-page callers, and crawlSite passes 0
-      // because it runs its own loop — two retry layers would multiply.
-      const attempts = Math.max(0, options.retries ?? 0) + 1;
-      let last: CrawlResult = {
-        ok: false,
-        reason: 'no_lane_available',
-        detail: 'No lanes were configured for this crawl.',
-      };
-
-      for (let attempt = 0; attempt < attempts; attempt++) {
-        for (const lane of lanes) {
-          const result =
-            lane === 'own'
-              ? await crawlWithOwnLane(target, url, resolved, options)
-              : await crawlWithVendorLane(url, resolved, options);
-
-          if (result.ok) {
-            // BETTER-RUNGMEMORY-1: recorded HERE, in one place, from the rung
-            // the page itself reports. Recording it at each rung's success
-            // site would drift the moment a rung is added. Success
-            // only: remembering failures is the trap the robots cache had.
-            if (resolved.rungMemory !== false && !result.notModified && !result.originMoved) {
-              const page = result.pages[0];
-              if (page) {
-                try {
-                  rememberWinningRung(resolved.rungMemoryStore, new URL(url).hostname, page.rung);
-                } catch {
-                  // Unparseable URL — nothing to key a memory on.
-                }
-              }
-            }
-            writePageCache(url, lanes, ttl, result, cacheVariant);
-            return result;
-          }
-
-          // 'blocked' and 'quarantined' are POLICY decisions. Escalating to a vendor
-          // would be paying to route around our own guard, and retrying
-          // cannot change the answer.
-          if (result.reason === 'blocked' || result.reason === 'quarantined') return withClass(result);
-
-          last = result;
-        }
-        // A structural failure repeats until something changes, so another attempt would only spend requests.
-        const classed = withClass(last);
-        if (!classed.ok && classed.failureClass === 'structural') break;
-      }
-
-      return withClass(last);
-    },
+    crawl: async (target, url, options = {}) => withTargetRecord(target, await crawlOnce(target, url, options)),
   };
 }
 

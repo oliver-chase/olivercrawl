@@ -112,6 +112,7 @@ wrong the moment one changes.
 | `PROBE-DNS-SEAM-1` | `probeCheapChangeSignal` takes an injectable `dnsLookup` like every other fetch path, so its success path is testable without real DNS. | `fetch/cheap-change-probe.ts` | `core/public-helpers.test.ts` |
 | `POOL-REUSE-1` | Direct fetches share one keep-alive pool whose idle lifetime is shorter than the DNS verdict lifetime, so a repeat request skips the handshake and a pooled socket never outlives the answer that approved it. | `fetch/connection-pool.ts` | `fetch/connection-pool.test.ts` |
 | `SITEMAP-LASTMOD-STORE-1` | The crawl store keeps each checked URL's sitemap date, and only for URLs actually checked, so a recrawl skips unmoved entries without caller plumbing and a failed page is retried. | `crawl-site.ts` | `lanes/recrawl-lastmod.test.ts` |
+| `TARGET-RECORD-1` | Every result, success or failure, carries the target's terms link and recorded permission exactly as given, so the owner can show what was allowed. The package never fetches or judges them. | `core/types.ts`, `index.ts` | `core/public-helpers.test.ts` |
 
 ## Decisions with no test
 

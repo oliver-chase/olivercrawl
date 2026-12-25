@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { isSafeHttpUrl, assertPublicHost, fetchViaWayback, probeCheapChangeSignal } from '@/index';
+import { createCrawler, isSafeHttpUrl, assertPublicHost, fetchViaWayback, probeCheapChangeSignal } from '@/index';
+import { publicDns } from '../helpers';
 
 // These are exported for consumers and were reachable only indirectly through
 // other suites. An exported helper with no direct test is one refactor away
@@ -144,5 +145,28 @@ describe('probeCheapChangeSignal — the pre-fetch change probe', () => {
 
     const target = { baseUrl: 'https://site.example.com', robotsPolicy: 'allow' as const, active: true };
     await expect(probeCheapChangeSignal(target, 'https://site.example.com/a')).resolves.toBeNull();
+  });
+});
+
+describe('crawl — the target terms and permission ride on the result', () => {
+  test('a recorded permission and date come back on every result, refused or not', async () => {
+    globalThis.fetch = (async () =>
+      new Response('<html><head><title>Events</title></head><body><main><p>Concerts this summer.</p></main></body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      })) as typeof fetch;
+
+    const crawler = createCrawler({ userAgent: 'T/1 (+https://t.example.com)', dnsLookup: publicDns });
+    const termsUrl = 'https://permit.example.com/terms';
+    const permission = { statement: 'Written permission to crawl the events calendar', date: '2026-06-01' };
+    const target = { baseUrl: 'https://permit.example.com', robotsPolicy: 'allow' as const, active: true, termsUrl, permission };
+
+    const crawled = await crawler.crawl(target, 'https://permit.example.com/events');
+    expect(crawled.ok).toBe(true);
+    expect(crawled.targetRecord).toEqual({ termsUrl, permission });
+
+    const refused = await crawler.crawl({ ...target, active: false }, 'https://permit.example.com/events');
+    expect(refused.ok).toBe(false);
+    expect(refused.targetRecord).toEqual({ termsUrl, permission });
   });
 });
