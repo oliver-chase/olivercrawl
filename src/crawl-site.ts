@@ -106,9 +106,19 @@ export async function crawlSite(
   const nearDuplicates = createNearDuplicateIndex(options.nearDuplicateDistance ?? 3);
   const stats = createHostStats();
 
+  // Pages the store scheduled last run that this finished run never met. Only a clean, complete run can say so:
+  // a failed page hides its links, and a truncated run never looked. Reported once, then dropped from the schedule.
+  const findMissing = (): string[] => {
+    const seen = new Set<string>([...visited, ...depthOf.keys(), ...skippedByLastmod.map(urlDedupKey), ...notDue.map(urlDedupKey)]);
+    const gone = Object.keys(loaded?.schedule ?? {}).filter((url) => !seen.has(urlDedupKey(url)));
+    for (const url of gone) delete schedule[url];
+    return gone;
+  };
+
   const done = async (truncated: boolean, ran = true): Promise<SiteCrawlResult> => {
     // A finished run clears its snapshot, and a truncated one keeps it so the next run continues.
     // A run refused before it started leaves the stored snapshot as it was.
+    const missing = ran && !truncated && failures.length === 0 ? findMissing() : [];
     if (ran) session.persist(truncated ? lastProgress : null, true);
     await session.settled();
     const storeError = loadError ?? session.storeError();
@@ -133,6 +143,7 @@ export async function crawlSite(
       skippedByLastmod,
       notDue,
       beyondDepth: dropped,
+      missing,
       ...(dropped.length === 0 ? {} : { incomplete: { reason: 'depth-limit' as const, maxDepth } }),
       ...(storeError === undefined ? {} : { storeError }),
       duplicates,

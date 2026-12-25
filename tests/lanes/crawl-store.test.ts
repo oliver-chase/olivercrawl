@@ -42,6 +42,42 @@ describe('another worker continues a crawl', () => {
   });
 });
 
+describe('pages that disappeared', () => {
+  test('a stored page the listing no longer links is named once', async () => {
+    const store = createMemoryCrawlStore();
+    web();
+    await crawlSite(crawler(), target, { ...opts, store, maxPages: 20 });
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/robots.txt') return new Response('', { status: 404 });
+      const links = path === '/' ? ['/a', '/b', '/stable', '/busy'] : [];
+      return new Response(doc(`Page ${path} with enough words about the weekly programme and opening hours.`, links), { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    }) as typeof fetch;
+    const run = await crawlSite(crawler(), target, { ...opts, store, maxPages: 20 });
+    expect(run.missing).toEqual([`${target.baseUrl}/c`]);
+    expect((await crawlSite(crawler(), target, { ...opts, store, maxPages: 20 })).missing).toEqual([]);
+  });
+});
+
+describe('pages a sitemap lists that are not due', () => {
+  test('stay out of missing and keep their schedule', async () => {
+    const store = createMemoryCrawlStore();
+    web();
+    const sitemap = `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${target.baseUrl}/a</loc></url><url><loc>${target.baseUrl}/b</loc></url></urlset>`;
+    const page = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      new URL(String(input)).pathname === '/sitemap.xml'
+        ? new Response(sitemap, { status: 200, headers: { 'content-type': 'application/xml' } })
+        : page(input, init)) as typeof fetch;
+    const sitemapOpts = { ...opts, followLinks: false, useSitemap: true, store, maxPages: 20 };
+    await crawlSite(crawler(), target, sitemapOpts);
+    const run = await crawlSite(crawler(), target, sitemapOpts);
+    expect(run.notDue.length).toBeGreaterThan(0);
+    expect(run.missing).toEqual([]);
+    expect(Object.keys((await store.load(target.baseUrl))?.schedule ?? {})).toContain(`${target.baseUrl}/a`);
+  });
+});
+
 describe('recrawl scheduling', () => {
   test('a second run straight after the first re-reads the start page and skips the rest', async () => {
     const store = createMemoryCrawlStore();

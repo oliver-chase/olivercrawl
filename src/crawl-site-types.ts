@@ -234,6 +234,8 @@ export type SiteCrawlResult = {
   skippedByLastmod: string[];
   /** URLs left unfetched because the recrawl schedule says they are not due yet. */
   notDue: string[];
+  /** Pages the store knew from an earlier run that a complete, failure-free run no longer found. Each is reported once. Empty when the run was truncated, had failures, or the store held nothing. */
+  missing: string[];
   /** The first error the store threw while loading or saving. The run itself completed. Absent when the store worked. */
   storeError?: string;
   /** Links found but never followed because they sit deeper than maxDepth. Not failures: they were never requested. */
