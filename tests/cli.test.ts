@@ -60,8 +60,8 @@ test('scrape of a private address is refused with exit 1', async () => {
   expect(err).not.toBe('');
 });
 
-test('search with nothing configured says what to set and exits 1', async () => {
-  const { code, err } = await run(['search', 'concerts']);
+test('search with an order that names no usable provider says what to set and exits 1', async () => {
+  const { code, err } = await run(['search', 'concerts'], { OLIVERCRAWL_SEARCH_ORDER: 'serper' });
   expect(code).toBe(1);
   expect(err).toContain('OLIVERCRAWL_SEARXNG_URL');
 });

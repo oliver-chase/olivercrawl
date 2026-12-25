@@ -184,7 +184,7 @@ Images, video and other binaries are refused. PDFs are read when the optional `u
 
 ## Search
 
-Fetching a known URL needs no provider. Finding URLs needs one. The free choice is a [SearXNG](https://github.com/searxng/searxng) server you run: set `OLIVERCRAWL_SEARXNG_URL` and `crawler.search()` tries it first, with no key and no budget check. Paid providers (Serper, then Tavily) are tried after it when their keys are set. With none configured, `crawler.search()` returns `no_provider_configured`, and its detail names `OLIVERCRAWL_SEARXNG_URL` first.
+Fetching a known URL needs no provider. Finding URLs needs one. The free choice is a [SearXNG](https://github.com/searxng/searxng) server you run: set `OLIVERCRAWL_SEARXNG_URL` and `crawler.search()` tries it first, with no key and no budget check. Paid providers (Serper, then Tavily) are tried after it when their keys are set. DuckDuckGo needs no key or server and is tried last, so `crawler.search()` answers with no setup at all; a challenge page from it is reported as an error with its reason. `crawler.search()` returns `no_provider_configured` only when `OLIVERCRAWL_SEARCH_ORDER` names no usable provider.
 
 To run a SearXNG server with Docker:
 

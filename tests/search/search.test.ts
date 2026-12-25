@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { search, availableSearchProviders } from '@/search/index';
 import { configFromEnv, resolveConfig } from '@/core/config';
 import type { UsageEvent } from '@/core/types';
+import { publicDns } from '../helpers';
 
 // Search is a separate surface from crawling — no target, no same-site rule,
 // no page to guard. What it MUST get right: never claim "found nothing" when
@@ -14,14 +15,23 @@ const serperBody = (items: Array<{ title: string; snippet: string; link: string 
 const tavilyBody = (items: Array<{ title: string; content: string; url: string }>) =>
   new Response(JSON.stringify({ results: items }), { status: 200, headers: { 'content-type': 'application/json' } });
 
+// Two results from DuckDuckGo's lite page: a title link (with its redirect
+// wrapper) and a snippet cell per result.
+const ddgPage = `<table>
+<tr><td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fvenue.example.com%2Fevents&amp;rut=x" class='result-link'>Venue &amp; Events</a></td></tr>
+<tr><td class='result-snippet'>Live music every Friday.</td></tr>
+<tr><td><a rel="nofollow" href="https://b.example.com/" class='result-link'>B</a></td></tr>
+<tr><td class='result-snippet'>Second snippet.</td></tr>
+</table>`;
+
 describe('availableSearchProviders', () => {
-  test('empty when no keys are set', () => {
-    expect(availableSearchProviders(resolveConfig({ userAgent: 'T/1' }))).toEqual([]);
+  test('only the keyless provider is listed when no keys are set', () => {
+    expect(availableSearchProviders(resolveConfig({ userAgent: 'T/1' }))).toEqual(['duckduckgo']);
   });
 
-  test('serper is tried before tavily by default (roughly 5x cheaper per call)', () => {
+  test('serper is tried before tavily by default (roughly 5x cheaper per call), and DuckDuckGo is last', () => {
     const config = resolveConfig({ userAgent: 'T/1', vendor: { serper: 'serper-key-long', tavily: 'tavily-key-long' } });
-    expect(availableSearchProviders(config)).toEqual(['serper', 'tavily']);
+    expect(availableSearchProviders(config)).toEqual(['serper', 'tavily', 'duckduckgo']);
   });
 
   test('explicit order is respected', () => {
@@ -35,18 +45,63 @@ describe('availableSearchProviders', () => {
 
   test('only configured providers are listed', () => {
     const config = resolveConfig({ userAgent: 'T/1', vendor: { tavily: 'tavily-key-long' } });
-    expect(availableSearchProviders(config)).toEqual(['tavily']);
+    expect(availableSearchProviders(config)).toEqual(['tavily', 'duckduckgo']);
   });
 });
 
 describe('search — outcomes are distinguishable', () => {
   // This returns an outcome and not a bare array because a
   // caller cannot tell these three apart from an empty array.
-  test('no key configured is reported as such and never as "no results", naming the free server first', async () => {
-    const result = await search('anything', resolveConfig({ userAgent: 'T/1' }));
+  test('no key and no server: the keyless provider answers with a title, url and snippet', async () => {
+    const requested: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requested.push(String(input));
+      return new Response(ddgPage, { status: 200, headers: { 'content-type': 'text/html' } });
+    }) as typeof fetch;
+
+    const config = resolveConfig({ userAgent: 'T/1', dnsLookup: publicDns, searchProviderOrder: ['duckduckgo'] });
+    const result = await search('venue events', config);
+
+    expect(result).toMatchObject({
+      ok: true,
+      provider: 'duckduckgo',
+      results: [
+        { title: 'Venue & Events', snippet: 'Live music every Friday.', url: 'https://venue.example.com/events' },
+        { title: 'B', snippet: 'Second snippet.', url: 'https://b.example.com/' },
+      ],
+    });
+    expect(requested).toEqual(['https://lite.duckduckgo.com/lite/?q=venue+events']);
+  });
+
+  test('an order that names no usable provider is reported as no_provider_configured, naming the free server first', async () => {
+    const result = await search('anything', resolveConfig({ userAgent: 'T/1', searchProviderOrder: ['serper'] }));
     expect(result).toMatchObject({ ok: false, reason: 'no_provider_configured' });
     if (result.ok) throw new Error('expected failure');
     expect(result.detail).toMatch(/^No search provider is configured\. Set OLIVERCRAWL_SEARXNG_URL/);
+  });
+
+  test('with a Serper key, Serper answers under the default order and DuckDuckGo is never called', async () => {
+    const hosts: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      hosts.push(new URL(String(input)).hostname);
+      return serperBody([{ title: 'Found', snippet: 'Serper had it.', link: 'https://a.example.com/' }]);
+    }) as typeof fetch;
+
+    const result = await search('q', resolveConfig({ userAgent: 'T/1', vendor: { serper: 'serper-key-long' } }));
+
+    expect(result).toMatchObject({ ok: true, provider: 'serper' });
+    expect(hosts).toEqual(['google.serper.dev']);
+  });
+
+  test('a challenge page from the keyless provider is reported with its name and the reason', async () => {
+    globalThis.fetch = (async () =>
+      new Response('<div class="anomaly-modal">Unfortunately, bots use DuckDuckGo too.</div>', { status: 202 })) as typeof fetch;
+
+    const result = await search('q', resolveConfig({ userAgent: 'T/1', dnsLookup: publicDns, searchProviderOrder: ['duckduckgo'] }));
+
+    expect(result).toMatchObject({ ok: false, reason: 'error' });
+    if (result.ok) throw new Error('expected failure');
+    expect(result.detail).toMatch(/^duckduckgo: answered with a challenge page/);
   });
 
   test('a SearXNG server answers with no paid key, names searxng, and makes no budget call', async () => {
@@ -82,7 +137,7 @@ describe('search — outcomes are distinguishable', () => {
 
   test('a genuine empty result set is reported as no_results', async () => {
     globalThis.fetch = (async () => serperBody([])) as typeof fetch;
-    const config = resolveConfig({ userAgent: 'T/1', vendor: { serper: 'serper-key-long' } });
+    const config = resolveConfig({ userAgent: 'T/1', dnsLookup: publicDns, vendor: { serper: 'serper-key-long' } });
     const result = await search('nothing matches this', config);
     expect(result).toMatchObject({ ok: false, reason: 'no_results' });
   });
@@ -316,7 +371,7 @@ describe('search — provider fallback', () => {
 
   test('a SearXNG server alone that cannot answer is reported with its status and the JSON hint', async () => {
     globalThis.fetch = (async () => new Response('forbidden', { status: 403 })) as typeof fetch;
-    const result = await search('q', resolveConfig({ userAgent: 'T/1', searxngUrl: 'http://localhost:8080' }));
+    const result = await search('q', resolveConfig({ userAgent: 'T/1', dnsLookup: publicDns, searxngUrl: 'http://localhost:8080' }));
     expect(result).toMatchObject({ ok: false, reason: 'error' });
     if (result.ok) throw new Error('expected failure');
     expect(result.detail).toMatch(/searxng: SearXNG HTTP 403 \(JSON output off/);
@@ -327,7 +382,7 @@ describe('search — provider fallback', () => {
   // is most likely to shrug at.
   test('all providers erroring reports error and never no_results', async () => {
     globalThis.fetch = (async () => new Response('down', { status: 503 })) as typeof fetch;
-    const config = resolveConfig({ userAgent: 'T/1', vendor: { serper: 'serper-key-long', tavily: 'tavily-key-long' } });
+    const config = resolveConfig({ userAgent: 'T/1', dnsLookup: publicDns, vendor: { serper: 'serper-key-long', tavily: 'tavily-key-long' } });
     const result = await search('q', config);
     expect(result).toMatchObject({ ok: false, reason: 'error' });
     if (result.ok) throw new Error('expected failure');
@@ -345,7 +400,7 @@ describe('search — provider fallback', () => {
       return new Response(JSON.stringify({ detail: 'plan usage limit' }), { status: 432 });
     }) as typeof fetch;
 
-    const config = resolveConfig({ userAgent: 'T/1', vendor: { serper: 'serper-key-long', tavily: 'tavily-key-long' } });
+    const config = resolveConfig({ userAgent: 'T/1', dnsLookup: publicDns, vendor: { serper: 'serper-key-long', tavily: 'tavily-key-long' } });
     const result = await search('q', config);
     if (result.ok) throw new Error('expected failure');
 

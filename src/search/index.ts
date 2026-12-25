@@ -7,8 +7,10 @@
 // rule, no robots posture, and no page to guard.
 //
 // SearXNG is the free rung: a metasearch server the owner runs, so its calls
-// skip the budget check. Serper and Tavily are paid and need a key. With
-// nothing configured, search reports why, with no silent empty result (a
+// skip the budget check. Serper and Tavily are paid and need a key. DuckDuckGo
+// needs neither, so a new install with no key and no server still gets answers.
+// It is last, because its results page can challenge an automated reader.
+// With no usable provider, search reports why, with no silent empty result (a
 // caller cannot tell "found nothing" from "never ran" unless we say which).
 //
 // Providers are tried IN ORDER until one returns results — the same
@@ -20,6 +22,7 @@ import type { ResolvedConfig } from '../core/config.js';
 import { emitUsage } from '../core/usage.js';
 import { isSafeHttpUrl } from '../core/url-safety.js';
 import { sanitizeCrawledText } from '../guard/prompt-injection-guard.js';
+import { safeFetch } from '../fetch/safe-fetch.js';
 
 export type SearchResult = {
   title: string;
@@ -45,7 +48,7 @@ const SERPER_URL = 'https://google.serper.dev/search';
 const SEARCH_TIMEOUT_MS = 10_000;
 const MAX_SNIPPET_CHARS = 300;
 
-export const DEFAULT_SEARCH_PROVIDER_ORDER = ['searxng', 'serper', 'tavily'];
+export const DEFAULT_SEARCH_PROVIDER_ORDER = ['searxng', 'serper', 'tavily', 'duckduckgo'];
 
 export type SearchOptions = {
   maxResults?: number;
@@ -178,7 +181,65 @@ const searxng: SearchProvider = {
   },
 };
 
-const PROVIDERS: Record<string, SearchProvider> = { searxng, tavily, serper };
+// DuckDuckGo's lite results page, read through safeFetch like the other
+// discovery URLs. The markup parsed below is the only dependency on the page.
+// A challenge page is reported as an error, so a blocked reader shows its reason.
+const DDG_LITE_URL = 'https://lite.duckduckgo.com/lite/';
+const DDG_CHALLENGE = /anomaly-modal|bots use DuckDuckGo/i;
+
+function htmlText(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** A result link's target. DuckDuckGo wraps it in a redirect that carries the real URL in `uddg`. */
+function ddgTarget(attributes: string): string {
+  const href = (/href=["']([^"']+)["']/.exec(attributes)?.[1] ?? '').replace(/&amp;/g, '&');
+  try {
+    return new URL(href, DDG_LITE_URL).searchParams.get('uddg') ?? href;
+  } catch {
+    return href;
+  }
+}
+
+const duckduckgo: SearchProvider = {
+  name: 'duckduckgo',
+  free: true,
+  isConfigured: () => true,
+  async run(query, maxResults, config) {
+    const url = new URL(DDG_LITE_URL);
+    url.searchParams.set('q', query);
+    const response = await safeFetch(url.toString(), fetch, 'text/html', {
+      dnsLookup: config.dnsLookup,
+      userAgent: config.userAgent,
+      timeoutMs: SEARCH_TIMEOUT_MS,
+    });
+    if (!response) throw new Error('no response (unreachable or refused by the address guard)');
+    const html = await response.text();
+    if (response.status === 202 || DDG_CHALLENGE.test(html)) throw new Error('answered with a challenge page');
+    if (!response.ok) throw new Error(`DuckDuckGo HTTP ${response.status}`);
+    // Each result is a title link followed by its snippet cell, in page order.
+    const links = [...html.matchAll(/<a\s([^>]*class=['"]result-link['"][^>]*)>([\s\S]*?)<\/a>/g)];
+    const snippets = [...html.matchAll(/<td[^>]*class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/g)];
+    return normalizeResults(
+      links.map((link, i) => ({
+        title: htmlText(link[2] ?? ''),
+        snippet: htmlText(snippets[i]?.[1] ?? ''),
+        url: ddgTarget(link[1] ?? ''),
+      })),
+      maxResults,
+    );
+  },
+};
+
+const PROVIDERS: Record<string, SearchProvider> = { searxng, tavily, serper, duckduckgo };
 
 /** Which search providers are usable with the current keys. */
 export function availableSearchProviders(config: ResolvedConfig): string[] {

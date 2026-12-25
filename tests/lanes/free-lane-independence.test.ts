@@ -42,10 +42,10 @@ describe('lane 1 works with zero configuration', () => {
     expect(result.pages[0]!.lane).toBe('own');
   });
 
-  test('reports no vendor rungs and no search providers when unconfigured', () => {
+  test('reports no vendor rungs, and only the keyless search provider, when unconfigured', () => {
     const crawler = createCrawler({ userAgent: 'MyBot/1.0' });
     expect(crawler.vendorRungs()).toEqual([]);
-    expect(crawler.searchProviders()).toEqual([]);
+    expect(crawler.searchProviders()).toEqual(['duckduckgo']);
   });
 
   test('a whole-site crawl runs entirely on the free lane', async () => {
@@ -129,12 +129,13 @@ describe('the paid lane cannot be reached by accident', () => {
     expect(result).toMatchObject({ ok: false, reason: 'no_lane_available' });
   });
 
-  test('search without a key reports why, and calls nothing', async () => {
+  test('search without a key uses the keyless provider and calls no vendor', async () => {
     const vendorHits = watchForVendorCalls();
     const crawler = createCrawler({ userAgent: 'MyBot/1.0', dnsLookup: publicDns });
 
+    // The stubbed page has no result links, so the keyless provider finds nothing.
     const found = await crawler.search('anything');
-    expect(found).toMatchObject({ ok: false, reason: 'no_provider_configured' });
+    expect(found).toMatchObject({ ok: false, reason: 'no_results' });
     expect(vendorHits).toEqual([]);
   });
 });

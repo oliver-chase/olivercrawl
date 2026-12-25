@@ -18,7 +18,7 @@ Everything the package exports, grouped by what you would reach for it to do.
 | `mapSite(crawler, target, options)` | URLs a site has, without crawling them |
 | `searchSite(crawler, target, query)` | Search **within** a site using its own search — free |
 | `searchAndCrawl(crawler, query, options)` | Web search, then read the results |
-| `searchWeb(query, config, options)` | Web search only (paid) |
+| `searchWeb(query, config, options)` | Web search only (paid providers first, keyless DuckDuckGo last) |
 
 ### Reading a result
 

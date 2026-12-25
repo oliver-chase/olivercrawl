@@ -29,7 +29,7 @@ flowchart TB
         end
 
         subgraph S["SEARCH — free or paid · opt-in"]
-            SP["SearXNG → Serper → Tavily"]
+            SP["SearXNG → Serper → Tavily → DuckDuckGo"]
         end
     end
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+Features
+- web search answers with no key and no server: DuckDuckGo is the last provider in the default order, and a challenge page from it is reported as an error with its reason
+
 ## 0.21.0
 
 Features

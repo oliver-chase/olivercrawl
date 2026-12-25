@@ -14,7 +14,7 @@ const USAGE = `Usage: olivercrawl <command> [options]
   scrape <url> [--action STEP] [--field NAME=SELECTOR]  print one page as Markdown. STEP is click:SELECTOR or fill:SELECTOR=VALUE, run in order in local Chromium (repeat for more). With --field, print the text of each named selector as JSON instead (repeat for more)
   crawl <url> [--max-pages N]   print the pages of a site as Markdown
   map <url> [--max-urls N]      list the URLs of a site
-  search <query> [--read]  search the web (set OLIVERCRAWL_SEARXNG_URL, or a Serper or Tavily key). With --read, print each result's page as Markdown and list the pages it could not read on stderr
+  search <query> [--read]  search the web (DuckDuckGo with no setup; set OLIVERCRAWL_SEARXNG_URL, or a Serper or Tavily key, to try those first). With --read, print each result's page as Markdown and list the pages it could not read on stderr
   screenshot <url> <file>  save a full-page PNG (needs local Chromium: npm install playwright && npx playwright install chromium)`;
 
 type Io = { out: (text: string) => void; err: (text: string) => void; env?: Record<string, string | undefined> };
