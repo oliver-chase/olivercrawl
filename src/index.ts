@@ -246,6 +246,8 @@ export type { RobotsPolicy, RobotsCheckResult } from './fetch/robots-check.js';
 export { safeFetch } from './fetch/safe-fetch.js';
 export { findNextPageUrl, discoverPaginatedUrls } from './extract/pagination-discovery.js';
 export { discoverSitemapUrls } from './fetch/sitemap-discovery.js';
+export { discoverFeeds, parseFeedLinksFromHtml, candidateIcsUrls, googleCalendarIcsCandidates, discoverIcsFeed } from './fetch/feed-discovery.js';
+export type { FeedCandidate, FeedDiscoveryResult } from './fetch/feed-discovery.js';
 export type { SitemapDiscoveryResult, SitemapEntry } from './fetch/sitemap-discovery.js';
 export { fetchViaWayback } from './fetch/wayback-fetch.js';
 export type { WaybackResult } from './fetch/wayback-fetch.js';

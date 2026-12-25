@@ -25,7 +25,8 @@ function reached(entry: string): { files: Set<string>; packages: Set<string> } {
 }
 
 const NAMES = [
-  'evaluateRobotsForUrl', 'parseRobots', 'discoverSitemapUrls', 'fetchViaJina', 'findNextPageUrl',
+  'evaluateRobotsForUrl', 'parseRobots', 'discoverSitemapUrls', 'discoverFeeds', 'parseFeedLinksFromHtml', 'candidateIcsUrls',
+  'googleCalendarIcsCandidates', 'discoverIcsFeed', 'fetchViaJina', 'findNextPageUrl',
   'discoverPaginatedUrls', 'computeContentRegionHash', 'extractMainContentText', 'sanitizeCrawledText',
   'detectPromptInjectionSignals', 'extractInlineScriptContent', 'shouldRecoverFromScripts', 'urlDedupKey',
   'assertHostResolvesToPublicAddress', 'assertRedirectUrlAllowedForHost', 'safeFetch', 'readBodyCapped',

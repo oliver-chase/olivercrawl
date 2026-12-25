@@ -2,6 +2,7 @@
 // from here imports `undici` or `node:dns/promises`; the pooled fetch loads only when a call passes no fetch.
 export { evaluateRobotsForUrl, parseRobots } from './fetch/robots-check.js';
 export { discoverSitemapUrls } from './fetch/sitemap-discovery.js';
+export { discoverFeeds, parseFeedLinksFromHtml, candidateIcsUrls, googleCalendarIcsCandidates, discoverIcsFeed } from './fetch/feed-discovery.js';
 export { fetchViaJina } from './fetch/jina-fetch.js';
 export { findNextPageUrl, discoverPaginatedUrls } from './extract/pagination-discovery.js';
 export { computeContentRegionHash, extractMainContentText } from './extract/content-region-hash.js';
