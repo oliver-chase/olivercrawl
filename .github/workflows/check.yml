@@ -4,8 +4,22 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Monday 09:00 UTC: unreleased work older than 14 days fails the release-due job.
+    - cron: '0 9 * * 1'
 
 jobs:
+  release-due:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The check reads every tag and every commit since the newest one.
+          fetch-depth: 0
+      - run: node scripts/check-release-due.mjs
+
+
   check:
     runs-on: ubuntu-latest
     strategy:
