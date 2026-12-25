@@ -11,7 +11,7 @@
 // client-rendered DOM is not found, and that fails soft to zero followed
 // pages: paying for a render just to discover a link is not a good trade.
 
-import { pooledFetchFor } from '../fetch/connection-pool.js';
+import { lazyPooledFetchFor } from '../fetch/default-fetch.js';
 import { safeFetch } from '../fetch/safe-fetch.js';
 import { dropBody, readBodyCapped } from '../fetch/http-mechanics.js';
 import { hostsMatchAllowingWww } from '../fetch/host-policy.js';
@@ -130,7 +130,7 @@ export async function discoverPaginatedUrls(
   seedUrl: string,
   opts?: { fetchImpl?: typeof fetch; userAgent?: string; dnsLookup?: DnsLookupFn },
 ): Promise<string[]> {
-  const doFetch = opts?.fetchImpl ?? pooledFetchFor(opts?.dnsLookup);
+  const doFetch = opts?.fetchImpl ?? lazyPooledFetchFor(opts?.dnsLookup);
   const visited = new Set<string>([seedUrl]);
   const discovered: string[] = [];
   let currentUrl = seedUrl;

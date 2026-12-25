@@ -14,7 +14,7 @@
 // Free, deterministic, no LLM, and guarded by the same host policy as every
 // other fetch in this package.
 
-import { pooledFetchFor } from './connection-pool.js';
+import { lazyPooledFetchFor } from './default-fetch.js';
 import { assertHostResolvesToPublicAddress, assertRequestUrlAllowed } from './host-policy.js';
 import { gunzipSync } from 'node:zlib';
 import { dropBody, readBytesPrefix } from './http-mechanics.js';
@@ -127,9 +127,9 @@ function isSitemapIndex(xml: string): boolean {
 /** Fetches one sitemap file. Every redirect hop stays on the target's site and resolves publicly. */
 async function fetchXml(
   url: string,
-  options: { userAgent: string; dnsLookup?: DnsLookupFn; sameSiteAs: string },
+  options: { userAgent: string; dnsLookup?: DnsLookupFn; fetchImpl?: typeof fetch; sameSiteAs: string },
 ): Promise<{ xml: string; capped: boolean } | null> {
-  const response = await safeFetch(url, pooledFetchFor(options.dnsLookup), 'application/xml,text/xml;q=0.9,*/*;q=0.8', options);
+  const response = await safeFetch(url, options.fetchImpl ?? lazyPooledFetchFor(options.dnsLookup), 'application/xml,text/xml;q=0.9,*/*;q=0.8', options);
   if (!response) return null;
   if (!response.ok) {
     dropBody(response);
@@ -153,11 +153,11 @@ const ROBOTS_LIST_MAX_BYTES = 512_000;
 /** The first same-site sitemap that robots.txt lists and that answers, or null. */
 async function sitemapFromRobots(
   target: CrawlTarget,
-  options: { userAgent: string; dnsLookup?: DnsLookupFn },
+  options: { userAgent: string; dnsLookup?: DnsLookupFn; fetchImpl?: typeof fetch },
 ): Promise<{ xml: string; capped: boolean } | null> {
   try {
     const robotsUrl = new URL('/robots.txt', new URL(target.baseUrl).origin).toString();
-    const response = await safeFetch(robotsUrl, pooledFetchFor(options.dnsLookup), 'text/plain', { ...options, sameSiteAs: target.baseUrl });
+    const response = await safeFetch(robotsUrl, options.fetchImpl ?? lazyPooledFetchFor(options.dnsLookup), 'text/plain', { ...options, sameSiteAs: target.baseUrl });
     if (!response) return null;
     if (!response.ok) {
       dropBody(response);
@@ -186,7 +186,7 @@ async function sitemapFromRobots(
  */
 export async function discoverSitemapUrls(
   target: CrawlTarget,
-  options: { userAgent: string; maxUrls?: number; dnsLookup?: DnsLookupFn },
+  options: { userAgent: string; maxUrls?: number; dnsLookup?: DnsLookupFn; fetchImpl?: typeof fetch },
 ): Promise<SitemapDiscoveryResult> {
   const maxUrls = Math.max(1, options.maxUrls ?? DEFAULT_MAX_URLS);
 

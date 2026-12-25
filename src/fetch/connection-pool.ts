@@ -73,11 +73,11 @@ function agentFor(lookupFn: DnsLookupFn): Agent {
  * POOL-NODE-1: the runtime's own fetch runs on the undici the runtime bundles, and handing it an Agent
  * from another undici version fails on some Node releases, so the pool uses undici's own fetch.
  */
-export function pooledFetchFor(dnsLookup?: DnsLookupFn): typeof fetch {
+export function pooledFetchFor(dnsLookup?: DnsLookupFn, runtimeFetch: typeof fetch = RUNTIME_FETCH): typeof fetch {
   const lookupFn = dnsLookup ?? defaultDnsLookup;
   return (input, init) => {
     const dispatcher = agentFor(lookupFn);
-    if (globalThis.fetch === RUNTIME_FETCH) {
+    if (globalThis.fetch === runtimeFetch) {
       return undiciFetch(input as Parameters<typeof undiciFetch>[0], { ...init, dispatcher } as Parameters<typeof undiciFetch>[1]) as unknown as Promise<Response>;
     }
     return globalThis.fetch(input, { ...init, dispatcher } as RequestInit);

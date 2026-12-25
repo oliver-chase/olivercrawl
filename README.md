@@ -14,7 +14,7 @@ Downloading HTML is easy. The problems start when a crawl runs every hour.
 npm install github:oliver-chase/olivercrawl#v0.20.0
 ```
 
-Pin a tag and leave off the `^`. The package needs Node 20 or later, loads with `import` or `require`, and builds on install. Serverless Node runtimes work, without local browser rendering. A runtime without Node built-ins, such as a bare edge worker, cannot load it, because the connection pool needs `undici` and `node:dns`.
+Pin a tag and leave off the `^`. The package needs Node 20 or later, loads with `import` or `require`, and builds on install. Serverless Node runtimes work, without local browser rendering. A runtime without Node built-ins, such as a bare edge worker, cannot load the main entry, because the connection pool needs `undici` and `node:dns`. Import `@oliver/crawl-core/checks` there instead: it holds the robots, sitemap, pagination, guard and safe-fetch helpers, loads no pool, and uses the `fetchImpl` you pass.
 
 With install scripts off (`npm install --ignore-scripts`), npm 11 skips the build that a git install needs, so `dist/` is missing and the import fails. Install the package file that each release carries instead, which is already built:
 

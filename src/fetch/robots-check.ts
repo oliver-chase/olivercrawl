@@ -11,7 +11,7 @@
 // is the honest outcome. A missing robots.txt (404) is 'allow' per the
 // standard. Matches the caller's own user-agent group first, then '*'.
 
-import { pooledFetchFor } from './connection-pool.js';
+import { lazyPooledFetchFor } from './default-fetch.js';
 import { assertHostResolvesToPublicAddress, hostsMatchAllowingWww } from './host-policy.js';
 import { dropBody, followManualRedirects, readBodyCapped } from './http-mechanics.js';
 import { DEFAULT_USER_AGENT } from '../core/config.js';
@@ -61,7 +61,7 @@ export async function evaluateRobotsForUrl(
   rawUrl: string,
   opts?: { fetchImpl?: typeof fetch; userAgent?: string; dnsLookup?: DnsLookupFn; onRules?: (text: string) => void },
 ): Promise<RobotsCheckResult> {
-  const doFetch = opts?.fetchImpl ?? pooledFetchFor(opts?.dnsLookup);
+  const doFetch = opts?.fetchImpl ?? lazyPooledFetchFor(opts?.dnsLookup);
   const userAgent = opts?.userAgent ?? DEFAULT_USER_AGENT;
   let target: URL;
   let robotsUrl: URL;

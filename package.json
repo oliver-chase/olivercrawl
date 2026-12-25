@@ -18,6 +18,16 @@
         "types": "./dist/cjs/index.d.ts",
         "default": "./dist/cjs/index.js"
       }
+    },
+    "./checks": {
+      "import": {
+        "types": "./dist/checks.d.ts",
+        "default": "./dist/checks.js"
+      },
+      "require": {
+        "types": "./dist/cjs/checks.d.ts",
+        "default": "./dist/cjs/checks.js"
+      }
     }
   },
   "main": "./dist/index.js",
