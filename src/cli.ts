@@ -2,7 +2,7 @@
 import { realpathSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { configFromEnv, createCrawler, crawlSite, isLocalRenderAvailable, mapSite, type UsageEvent } from './index.js';
+import { configFromEnv, createCrawler, crawlSite, isLocalRenderAvailable, mapSite, searchAndCrawl, type UsageEvent } from './index.js';
 import { screenshotViaLocalChromium, type BrowserAction } from './fetch/local-render.js';
 import { assertTargetEligible } from './fetch/host-policy.js';
 import { selectFields, type FieldSelector } from './extract/selected-fields.js';
@@ -14,7 +14,7 @@ const USAGE = `Usage: olivercrawl <command> [options]
   scrape <url> [--action STEP] [--field NAME=SELECTOR]  print one page as Markdown. STEP is click:SELECTOR or fill:SELECTOR=VALUE, run in order in local Chromium (repeat for more). With --field, print the text of each named selector as JSON instead (repeat for more)
   crawl <url> [--max-pages N]   print the pages of a site as Markdown
   map <url> [--max-urls N]      list the URLs of a site
-  search <query>           search the web (set OLIVERCRAWL_SEARXNG_URL, or a Serper or Tavily key)
+  search <query> [--read]  search the web (set OLIVERCRAWL_SEARXNG_URL, or a Serper or Tavily key). With --read, print each result's page as Markdown and list the pages it could not read on stderr
   screenshot <url> <file>  save a full-page PNG (needs local Chromium: npm install playwright && npx playwright install chromium)`;
 
 type Io = { out: (text: string) => void; err: (text: string) => void; env?: Record<string, string | undefined> };
@@ -45,6 +45,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         'max-urls': { type: 'string' },
         action: { type: 'string', multiple: true },
         field: { type: 'string', multiple: true },
+        read: { type: 'boolean' },
       },
     });
   } catch (error) {
@@ -73,6 +74,10 @@ export async function main(argv: string[], io: Io): Promise<number> {
     return 2;
   }
   const selectors = fields as FieldSelector[];
+  if (parsed.values.read && command !== 'search') {
+    io.err(`--read is only for search\n${USAGE}`);
+    return 2;
+  }
 
   // autoRobots reads the site's own robots.txt, so the user sets nothing. Steps need the local browser, so they turn that rung on,
   // and a refused step arrives as a local-render usage event.
@@ -86,6 +91,14 @@ export async function main(argv: string[], io: Io): Promise<number> {
   const fail = (reason: string, detail: string) => (io.err(`${reason}: ${detail}`), 1);
 
   if (command === 'search') {
+    if (parsed.values.read) {
+      // Reads each result through the same guards as a crawl, so a result that is refused is listed with its reason instead.
+      const found = await searchAndCrawl(crawler, arg);
+      if (!found.ok) return fail(found.reason, found.detail);
+      for (const skip of found.skipped) io.err(`${skip.url}: ${skip.reason}: ${skip.detail}`);
+      io.out(found.pages.map((p) => `# ${p.url}\n\n${p.markdown}`).join('\n\n'));
+      return found.pages.length > 0 ? 0 : 1;
+    }
     const outcome = await crawler.search(arg);
     if (!outcome.ok) return fail(outcome.reason, outcome.detail);
     io.out(outcome.results.map((r) => `${r.title}\n${r.url}\n${r.snippet}`).join('\n\n'));

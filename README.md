@@ -53,12 +53,13 @@ olivercrawl scrape https://example.com/            # one page as Markdown
 olivercrawl crawl https://example.com/ --max-pages 20
 olivercrawl map https://example.com/ --max-urls 100
 olivercrawl search "riverside concerts"            # needs OLIVERCRAWL_SEARXNG_URL or a paid key
+olivercrawl search "riverside concerts" --read     # the Markdown of each result's page
 olivercrawl screenshot https://example.com/ page.png   # full-page PNG, needs local Chromium
 olivercrawl scrape https://example.com/ --action 'fill:input[name=q]=riverside concerts' --action 'click:button[type=submit]'
 olivercrawl scrape https://example.com/ --field 'title=h1' --field 'price=.ticket-price'
 ```
 
-The command reads each site's robots.txt, as `autoRobots` does, and takes its other settings from the same environment variables as `configFromEnv`. `screenshot` renders the page in local Chromium (`npm install playwright && npx playwright install chromium`) through the same address and redirect checks as `localRender`, and writes the PNG only when it succeeds. A page it cannot read prints its reason to stderr and exits 1, and a bad command line exits 2.
+The command reads each site's robots.txt, as `autoRobots` does, and takes its other settings from the same environment variables as `configFromEnv`. `search --read` runs the search and reads each result as `crawl` does, printing each page's Markdown under its URL. A result it cannot read, such as one that robots.txt refuses, goes to stderr as `url: reason: detail`, and the command exits 1 only when no page is read. `screenshot` renders the page in local Chromium (`npm install playwright && npx playwright install chromium`) through the same address and redirect checks as `localRender`, and writes the PNG only when it succeeds. A page it cannot read prints its reason to stderr and exits 1, and a bad command line exits 2.
 
 `scrape --action` runs steps in local Chromium before the page is read, in the order the flags are given: `click:SELECTOR` and `fill:SELECTOR=VALUE`. The value follows the last `=`, so a value cannot contain one. A password field is never typed into: the page still prints, and the refusal goes to stderr as `local-render:`. A step needs the local browser, so the command exits 1 without it rather than skipping the step.
 
@@ -196,7 +197,7 @@ search:
 
 Run `docker restart searxng`, then set `OLIVERCRAWL_SEARXNG_URL=http://localhost:8080`. A server with JSON output off answers 403, and the search result's `detail` says so. Public search engines may rate-limit or block a server that sends many queries, so a free search can come back empty or fail; a paid key is the fallback.
 
-`searchAndCrawl(crawler, query)` searches and crawls the results. Results pass through the same hostname checks as every other URL, since a provider can return sites you have not vetted, and each result is skipped as `blocked` unless the crawler has `autoRobots: true`. [API](docs/API.md#search) shows the result shape and how results are filtered.
+`searchAndCrawl(crawler, query)` searches and crawls the results. Results pass through the same hostname checks as every other URL, since a provider can return sites you have not vetted, and each result is skipped as `blocked` unless the crawler has `autoRobots: true`. [API](docs/API.md#search) shows the result shape and how results are filtered. `olivercrawl search "<query>" --read` does the same from the command line.
 
 ## Configuration
 

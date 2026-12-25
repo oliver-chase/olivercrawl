@@ -66,6 +66,30 @@ test('search with nothing configured says what to set and exits 1', async () => 
   expect(err).toContain('OLIVERCRAWL_SEARXNG_URL');
 });
 
+test('search --read prints each result page and lists the page it cannot read with the reason', async () => {
+  stubNetwork((url) => {
+    if (url.startsWith('http://localhost:8080/')) {
+      return new Response(
+        JSON.stringify({
+          results: [
+            { title: 'Venue', content: 'Events.', url: 'https://venue.example.com/events' },
+            { title: 'Private', content: 'Tickets.', url: 'https://other.example.com/private/tickets' },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith('/robots.txt')) return new Response(url.includes('other.') ? 'User-agent: *\nDisallow: /private' : 'User-agent: *\nAllow: /', { status: 200 });
+    return htmlPage('<p>Venue events page text for the reader.</p>');
+  });
+  const { code, out, err } = await run(['search', 'venue events', '--read'], { OLIVERCRAWL_SEARXNG_URL: 'http://localhost:8080/' });
+  expect(code).toBe(0);
+  expect(out).toContain('# https://venue.example.com/events');
+  expect(out).toContain('Venue events page text');
+  expect(out).not.toContain('other.example.com');
+  expect(err).toContain('https://other.example.com/private/tickets: blocked');
+});
+
 test('map lists the site URLs and crawl prints its pages', async () => {
   stubNetwork((url) => {
     if (url.endsWith('/robots.txt')) return new Response('User-agent: *\nAllow: /', { status: 200 });
@@ -94,10 +118,11 @@ test.each([
   ['a field with no selector', ['scrape', 'https://example.com/', '--field', 'title']],
   ['a field name given twice', ['scrape', 'https://example.com/', '--field', 'a=h1', '--field', 'a=h2']],
   ['a field on crawl', ['crawl', 'https://example.com/', '--field', 'a=h1']],
+  ['a read flag on crawl', ['crawl', 'https://example.com/', '--read']],
 ])('%s is a bad command line and exits 2', async (_case, argv) => {
   const { code, err } = await run(argv);
   expect(code).toBe(2);
-  expect(err).toContain(argv.includes('--field') ? '--field' : '--action');
+  expect(err).toContain(argv.find((arg) => arg.startsWith('--'))!);
 });
 
 test('scrape with a step and no local browser exits 1 and says how to install one', async () => {
