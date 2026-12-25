@@ -1,0 +1,24 @@
+name: release
+
+# A pushed version tag attaches the packed package to its GitHub release, so an app can install it with install scripts off.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm pack
+      - run: gh release create "$GITHUB_REF_NAME" *.tgz --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

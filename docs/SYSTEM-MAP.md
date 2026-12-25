@@ -31,7 +31,7 @@ Version 0.18.0 arrived in one commit, followed by safety fixes, shared test fixt
 | Page loading | Parse a page once for every reader, refusing one nested past 512 tags | `src/extract/load-page.ts` | `tests/extract/region-and-links.test.ts`, `tests/lanes/own-lane.test.ts` |
 | Command line | Run scrape, crawl, map, search and screenshot from a terminal | `src/cli.ts` | `tests/cli.test.ts` |
 | Documents | Say what the library promises | `README.md`, `docs/`, `.gitignore` | `scripts/check-decisions.mjs`, `tests/readme-snippet.test.ts` |
-| Repo gates | Validate and gate commits and releases. A weekly run of `scripts/check-release-due.mjs` fails when unreleased work on main is older than 14 days; each release files a pin story in every application that pins a tag | `.githooks/`, `scripts/`, `.github/workflows/check.yml` | `tests/repo/`, `tests/import-check.test.ts` |
+| Repo gates | Validate and gate commits and releases. A weekly run of `scripts/check-release-due.mjs` fails when unreleased work on main is older than 14 days; each release files a pin story in every application that pins a tag. A pushed `v*` tag attaches the packed package to its GitHub release | `.githooks/`, `scripts/`, `.github/workflows/check.yml`, `.github/workflows/release.yml` | `tests/repo/`, `tests/import-check.test.ts` |
 
 ## Architecture
 

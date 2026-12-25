@@ -16,6 +16,12 @@ npm install github:oliver-chase/olivercrawl#v0.20.0
 
 Pin a tag and leave off the `^`. The package needs Node 20 or later, loads with `import` or `require`, and builds on install. Serverless Node runtimes work, without local browser rendering. A runtime without Node built-ins, such as a bare edge worker, cannot load it, because the connection pool needs `undici` and `node:dns`.
 
+With install scripts off (`npm install --ignore-scripts`), npm 11 skips the build that a git install needs, so `dist/` is missing and the import fails. Install the package file that each release carries instead, which is already built:
+
+```bash
+npm install --ignore-scripts https://github.com/oliver-chase/olivercrawl/releases/download/v0.21.0/oliver-crawl-core-0.21.0.tgz
+```
+
 ## First crawl
 
 ```typescript
@@ -248,7 +254,7 @@ npm run bench    # crawls and recrawls six local hosts, prints pages per second,
 npm run live    # exercises the library against real websites
 ```
 
-The package is strict TypeScript and builds to `dist/`. CI packs the package and installs it into an empty project on every push to main and every pull request.
+The package is strict TypeScript and builds to `dist/`. CI packs the package and installs it into an empty project, with install scripts off, on every push to main and every pull request.
 
 ## License
 
