@@ -5,6 +5,9 @@
     "div-soup-blog": 1,
     "docs-page": 1,
     "event-listing": 1,
+    "events-calendar-plugin": 1,
+    "events-site-builder": 1,
+    "events-ticket-widget": 1,
     "faq": 1,
     "job-posting": 1,
     "legacy-table-layout": 1,
@@ -15,5 +18,19 @@
     "recipe": 1,
     "semantic-article": 1,
     "spa-embedded-data": 1
+  },
+  "fields": {
+    "events-calendar-plugin.name": 1,
+    "events-calendar-plugin.date": 1,
+    "events-calendar-plugin.venue": 1,
+    "events-calendar-plugin.price": 1,
+    "events-site-builder.name": 1,
+    "events-site-builder.date": 1,
+    "events-site-builder.venue": 1,
+    "events-site-builder.price": 1,
+    "events-ticket-widget.name": 1,
+    "events-ticket-widget.date": 1,
+    "events-ticket-widget.venue": 1,
+    "events-ticket-widget.price": 1
   }
 }

@@ -1,0 +1,25 @@
+{
+  "title": "Events | Larkspur Hall",
+  "include": [
+    "Harbor Lantern Quartet",
+    "Four players, one fiddle and a set of brass tunes",
+    "Glass Kite Workshop",
+    "Every kite is hand-blown"
+  ],
+  "exclude": [
+    "Accept cookies to keep browsing",
+    "Privacy policy",
+    "Terms of use"
+  ],
+  "links": [
+    "/event/harbor-lantern-quartet/",
+    "/event/glass-kite-workshop/",
+    "/events/page/2/"
+  ],
+  "fields": {
+    "name": ["Harbor Lantern Quartet", "Glass Kite Workshop"],
+    "date": ["Saturday, July 11, 2026", "Saturday, July 18, 2026"],
+    "venue": ["Larkspur Hall, Main Room", "Larkspur Hall, Studio Loft"],
+    "price": ["$18 general admission", "Free for members, $6 for guests"]
+  }
+}

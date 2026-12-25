@@ -7,15 +7,16 @@ import type { CrawlPage } from '@/core/types';
 // Extraction is scored against a fixed set of saved pages, so an accuracy change
 // shows up as a number in `npm run check` and a regression fails it. Each fixture is `name.html`
 // plus `name.expect.json`: the title, the text that must reach the markdown, the page furniture that
-// must stay out of it, and the links that must be found. Add a page whenever a real one is extracted
-// wrongly. Raise the baseline with UPDATE_ACCURACY_BASELINE=1 after an intended improvement.
+// must stay out of it, and the links that must be found. An optional `fields` entry (name, date, venue, price)
+// lists the values that must reach the output, and each field is scored on its own. Add a page whenever a real
+// one is extracted wrongly. Raise the baseline with UPDATE_ACCURACY_BASELINE=1 after an intended improvement.
 
 const dir = join(__dirname, 'corpus');
 const baselinePath = join(__dirname, 'baseline.json');
 const MARGIN = 0.005;
 
-type Expect = { title: string; include: string[]; exclude: string[]; links: string[] };
-type Scores = { recall: number; noise: number; links: number; title: number; page: number };
+type Expect = { title: string; include: string[]; exclude: string[]; links: string[]; fields?: Record<string, string[]> };
+type Scores = { recall: number; noise: number; links: number; title: number; page: number; fields?: Record<string, number> };
 
 const squash = (text: string) => text.replace(/\s+/g, ' ').toLowerCase();
 
@@ -46,7 +47,8 @@ function score(page: CrawlPage, want: Expect): Scores {
   const noise = share(want.exclude.filter((needle) => !has(needle)).length, want.exclude.length);
   const links = share(want.links.filter((link) => urls.includes(link)).length, want.links.length);
   const title = page.title === want.title ? 1 : 0;
-  return { recall, noise, links, title, page: (recall + noise + links + title) / 4 };
+  const fields = want.fields && Object.fromEntries(Object.entries(want.fields).map(([field, needles]) => [field, share(needles.filter(has).length, needles.length)]));
+  return { recall, noise, links, title, page: (recall + noise + links + title) / 4, fields };
 }
 
 const names = readdirSync(dir)
@@ -62,24 +64,32 @@ describe('extraction accuracy on the fixed corpus', () => {
       scores[name] = score(await extract(name), want);
     }
     const overall = Object.values(scores).reduce((sum, s) => sum + s.page, 0) / names.length;
+    const fieldScores: Record<string, number> = Object.fromEntries(
+      names.flatMap((n) => Object.entries(scores[n]!.fields ?? {}).map(([field, value]) => [`${n}.${field}`, value])),
+    );
 
     const rows = names.map((n) => {
       const s = scores[n]!;
-      return `${n.padEnd(22)} recall ${s.recall.toFixed(2)}  noise ${s.noise.toFixed(2)}  links ${s.links.toFixed(2)}  title ${s.title}  page ${s.page.toFixed(3)}`;
+      const fields = s.fields ? `  ${Object.entries(s.fields).map(([field, value]) => `${field} ${value.toFixed(2)}`).join('  ')}` : '';
+      return `${n.padEnd(22)} recall ${s.recall.toFixed(2)}  noise ${s.noise.toFixed(2)}  links ${s.links.toFixed(2)}  title ${s.title}  page ${s.page.toFixed(3)}${fields}`;
     });
     console.log(`\nACCURACY ${overall.toFixed(3)} over ${names.length} pages\n${rows.join('\n')}`);
 
     if (process.env.UPDATE_ACCURACY_BASELINE === '1') {
       const pages = Object.fromEntries(names.map((n) => [n, Number(scores[n]!.page.toFixed(3))]));
-      writeFileSync(baselinePath, JSON.stringify({ overall: Number(overall.toFixed(3)), pages }, null, 2) + '\n');
+      const fields = Object.fromEntries(Object.entries(fieldScores).map(([key, value]) => [key, Number(value.toFixed(3))]));
+      writeFileSync(baselinePath, JSON.stringify({ overall: Number(overall.toFixed(3)), pages, fields }, null, 2) + '\n');
       return;
     }
 
-    const baseline = JSON.parse(readFileSync(baselinePath, 'utf8')) as { overall: number; pages: Record<string, number> };
+    const baseline = JSON.parse(readFileSync(baselinePath, 'utf8')) as { overall: number; pages: Record<string, number>; fields?: Record<string, number> };
     const missing = names.filter((n) => baseline.pages[n] === undefined);
-    expect(missing, `pages with no baseline score; run with UPDATE_ACCURACY_BASELINE=1: ${missing.join(', ')}`).toEqual([]);
+    const missingFields = Object.keys(fieldScores).filter((key) => baseline.fields?.[key] === undefined);
+    expect([...missing, ...missingFields], `pages or fields with no baseline score; run with UPDATE_ACCURACY_BASELINE=1: ${[...missing, ...missingFields].join(', ')}`).toEqual([]);
     const regressed = names.filter((n) => scores[n]!.page < baseline.pages[n]! - MARGIN);
     expect(regressed, `pages that scored lower than their baseline: ${regressed.join(', ')}`).toEqual([]);
+    const regressedFields = Object.keys(fieldScores).filter((key) => fieldScores[key]! < baseline.fields![key]! - MARGIN);
+    expect(regressedFields, `page fields that scored lower than their baseline (page.field): ${regressedFields.join(', ')}`).toEqual([]);
     expect(overall).toBeGreaterThanOrEqual(baseline.overall - MARGIN);
   });
 });

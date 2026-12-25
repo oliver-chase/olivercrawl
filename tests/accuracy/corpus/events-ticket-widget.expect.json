@@ -1,0 +1,23 @@
+{
+  "title": "Tickets | Old Ferry Theatre",
+  "include": [
+    "Lamplight Storytelling Night",
+    "Brass and Bread Supper Show",
+    "dinner included"
+  ],
+  "exclude": [
+    "Enable JavaScript to pick seats",
+    "Cookie settings",
+    "Ticket terms"
+  ],
+  "links": [
+    "/terms",
+    "/cookies"
+  ],
+  "fields": {
+    "name": ["Lamplight Storytelling Night", "Brass and Bread Supper Show"],
+    "date": ["Fri 12 Sep 2026", "Sat 3 Oct 2026"],
+    "venue": ["Old Ferry Theatre, Upper Stage", "Old Ferry Theatre, Dining Hall"],
+    "price": ["From $14", "From $32, dinner included"]
+  }
+}

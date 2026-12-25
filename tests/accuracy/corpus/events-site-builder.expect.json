@@ -1,0 +1,24 @@
+{
+  "title": "Upcoming Shows | Quillfeather Studio",
+  "include": [
+    "Velvet Index Reading",
+    "Six poets read new work",
+    "Paper Lantern Afternoon",
+    "Materials provided, no experience needed"
+  ],
+  "exclude": [
+    "Join our mailing list",
+    "Enter your email to subscribe",
+    "Copyright 2026 Quillfeather Studio"
+  ],
+  "links": [
+    "/shows/velvet-index-reading",
+    "/shows/paper-lantern-afternoon"
+  ],
+  "fields": {
+    "name": ["Velvet Index Reading", "Paper Lantern Afternoon"],
+    "date": ["Thu 16 Jul 2026", "Sun 26 Jul 2026"],
+    "venue": ["Quillfeather Studio, Ground Floor", "Quillfeather Garden Room"],
+    "price": ["Tickets: $12 in advance, $15 at the door", "Free, donations welcome"]
+  }
+}
