@@ -183,12 +183,27 @@ async function sitemapFromRobots(
 /**
  * Discover a target's pages from its sitemap. Returns an empty list (with a
  * reason) and does not throw — no sitemap is a normal condition.
+ *
+ * `since` skips a sub-sitemap whose index `<lastmod>` is older than it, so a
+ * repeat read sends no request for it. `prefer` reads the sub-sitemaps it
+ * matches before the rest, so the cap is not spent on the others first.
  */
 export async function discoverSitemapUrls(
   target: CrawlTarget,
-  options: { userAgent: string; maxUrls?: number; dnsLookup?: DnsLookupFn; fetchImpl?: typeof fetch },
+  options: {
+    userAgent: string;
+    maxUrls?: number;
+    dnsLookup?: DnsLookupFn;
+    fetchImpl?: typeof fetch;
+    since?: string;
+    prefer?: (url: string) => boolean;
+  },
 ): Promise<SitemapDiscoveryResult> {
   const maxUrls = Math.max(1, options.maxUrls ?? DEFAULT_MAX_URLS);
+  const sinceMs = options.since === undefined ? null : Date.parse(options.since);
+  // A bad date would skip nothing without a word, so it is refused.
+  if (sinceMs !== null && Number.isNaN(sinceMs)) throw new RangeError(`since is not a date: ${options.since}`);
+  const prefer = options.prefer ?? (() => false);
 
   let root: { xml: string; capped: boolean } | null;
   try {
@@ -209,9 +224,18 @@ export async function discoverSitemapUrls(
   let pageEntries: SitemapEntry[] = [];
   let childrenCapped = false;
   if (isSitemapIndex(xml)) {
-    const allChildren = extractLocs(xml);
-    childrenCapped = allChildren.length > MAX_CHILD_SITEMAPS;
-    const children = allChildren.slice(0, MAX_CHILD_SITEMAPS);
+    // A child with no usable <lastmod> is never skipped (Date.parse of it is NaN).
+    const lastmodOf = new Map<string, string>();
+    for (const block of xml.matchAll(/<sitemap\b[^>]*>([\s\S]*?)<\/sitemap>/gi)) {
+      const loc = /<loc>\s*([^<]+?)\s*<\/loc>/i.exec(block[1] ?? '');
+      const mod = /<lastmod>\s*([^<]+?)\s*<\/lastmod>/i.exec(block[1] ?? '');
+      if (loc?.[1] && mod?.[1]) lastmodOf.set(decodeXmlEntities(loc[1]), decodeXmlEntities(mod[1]).trim());
+    }
+    const unchanged = (child: string) => sinceMs !== null && Date.parse(lastmodOf.get(child) ?? '') < sinceMs;
+    const candidates = extractLocs(xml).filter((child) => !unchanged(child));
+    const ordered = [...candidates.filter((child) => prefer(child)), ...candidates.filter((child) => !prefer(child))];
+    childrenCapped = ordered.length > MAX_CHILD_SITEMAPS;
+    const children = ordered.slice(0, MAX_CHILD_SITEMAPS);
     for (const child of children) {
       try {
         // Same-site enforcement on the child sitemap URL itself — an index

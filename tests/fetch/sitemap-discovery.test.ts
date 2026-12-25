@@ -131,6 +131,62 @@ describe('sitemaps named in robots.txt', () => {
   });
 });
 
+describe('since and prefer on a sitemap index', () => {
+  /** Serves an index of `children` ([path, lastmod]) and one page per child; records every request. */
+  function indexStub(children: Array<[string, string | null]>) {
+    const requested: string[] = [];
+    const index = children
+      .map(([path, mod]) => `<sitemap><loc>https://venue.example.com/${path}</loc>${mod ? `<lastmod>${mod}</lastmod>` : ''}</sitemap>`)
+      .join('');
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname.slice(1);
+      requested.push(path);
+      if (path === 'sitemap.xml') return xml(`<sitemapindex>${index}</sitemapindex>`);
+      return xml(`<urlset><url><loc>https://venue.example.com/${path}-page</loc></url></urlset>`);
+    }) as typeof fetch;
+    return requested;
+  }
+
+  test('a sub-sitemap older than since is never requested and its pages are absent', async () => {
+    const requested = indexStub([
+      ['sitemap-old.xml', '2026-01-01'],
+      ['sitemap-new.xml', '2026-07-01'],
+    ]);
+    const result = await discoverSitemapUrls(target, { userAgent: 'T/1', dnsLookup: publicDns, since: '2026-06-01' });
+    expect(requested).not.toContain('sitemap-old.xml');
+    expect(requested).toContain('sitemap-new.xml');
+    expect(result.urls).toEqual(['https://venue.example.com/sitemap-new.xml-page']);
+  });
+
+  test('a preferred sub-sitemap is read before the cap is spent', async () => {
+    const requested = indexStub([
+      ['sitemap-1.xml', null],
+      ['sitemap-2.xml', null],
+      ['sitemap-3.xml', null],
+      ['sitemap-4.xml', null],
+      ['sitemap-5.xml', null],
+      ['sitemap-events.xml', null],
+    ]);
+    const result = await discoverSitemapUrls(target, { userAgent: 'T/1', dnsLookup: publicDns, prefer: (url) => url.includes('events') });
+    expect(requested).toContain('sitemap-events.xml');
+    expect(requested).not.toContain('sitemap-5.xml');
+    expect(result.urls).toContain('https://venue.example.com/sitemap-events.xml-page');
+  });
+
+  test('with no since or prefer, sub-sitemaps are read in listed order up to the cap', async () => {
+    const requested = indexStub([
+      ['sitemap-1.xml', '2020-01-01'],
+      ['sitemap-2.xml', null],
+      ['sitemap-3.xml', null],
+      ['sitemap-4.xml', null],
+      ['sitemap-5.xml', null],
+      ['sitemap-6.xml', null],
+    ]);
+    await discoverSitemapUrls(target, { userAgent: 'T/1', dnsLookup: publicDns });
+    expect(requested).toEqual(['sitemap.xml', 'sitemap-1.xml', 'sitemap-2.xml', 'sitemap-3.xml', 'sitemap-4.xml', 'sitemap-5.xml']);
+  });
+});
+
 describe('hostile sitemap input', () => {
   test('a character reference outside Unicode does not throw', async () => {
     globalThis.fetch = (async () =>
