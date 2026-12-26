@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+## 0.22.0
+
 Features
+- `crawl-core/checks` is a light entry point for the shared safety and discovery helpers; it loads the connection pool only when a call passes no fetch, and `discoverSitemapUrls` takes a `fetchImpl`
+- `discoverFeeds` finds a site's RSS, Atom and ICS feed links from its HTML, and `discoverIcsFeed` confirms an ICS candidate by reading it; RSS and Atom links come back as kind `feed`
+- `discoverSitemapUrls` takes `since` and `prefer`: `since` skips a sub-sitemap whose index lastmod is older than the date, and `prefer` reads the matching sub-sitemaps before the cap is spent; both are off by default
 - web search answers with no key and no server: DuckDuckGo is the last provider in the default order, and a challenge page from it is reported as an error with its reason
 
 ## 0.21.0
