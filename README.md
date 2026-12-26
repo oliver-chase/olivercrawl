@@ -11,7 +11,7 @@ Downloading HTML is easy. The problems start when a crawl runs every hour.
 ## Install
 
 ```bash
-npm install github:oliver-chase/olivercrawl#v0.20.0
+npm install github:oliver-chase/olivercrawl#v0.22.0
 ```
 
 Pin a tag and leave off the `^`. The package needs Node 20 or later, loads with `import` or `require`, and builds on install. Serverless Node runtimes work, without local browser rendering. A runtime without Node built-ins, such as a bare edge worker, cannot load the main entry, because the connection pool needs `undici` and `node:dns`. Import `@oliver/crawl-core/checks` there instead: it holds the robots, sitemap, pagination, guard and safe-fetch helpers, loads no pool, and uses the `fetchImpl` you pass.
@@ -19,7 +19,7 @@ Pin a tag and leave off the `^`. The package needs Node 20 or later, loads with 
 With install scripts off (`npm install --ignore-scripts`), npm 11 skips the build that a git install needs, so `dist/` is missing and the import fails. Install the package file that each release carries instead, which is already built:
 
 ```bash
-npm install --ignore-scripts https://github.com/oliver-chase/olivercrawl/releases/download/v0.21.0/oliver-crawl-core-0.21.0.tgz
+npm install --ignore-scripts https://github.com/oliver-chase/olivercrawl/releases/download/v0.22.0/oliver-crawl-core-0.22.0.tgz
 ```
 
 ## First crawl
@@ -52,7 +52,7 @@ No API key, account or configuration file is needed. Pages are fetched from your
 
 ## Command line
 
-No code is needed. After `npm install -g github:oliver-chase/olivercrawl#v0.20.0`, or `npx` from a checkout after `npm run build`:
+No code is needed. After `npm install -g github:oliver-chase/olivercrawl#v0.22.0`, or `npx` from a checkout after `npm run build`:
 
 ```bash
 olivercrawl scrape https://example.com/            # one page as Markdown
